@@ -39,7 +39,7 @@ sudo bash scripts/install_vgpu_host_dkms.sh \
 ```
 
 What [`install_vgpu_host_dkms.sh`](../scripts/install_vgpu_host_dkms.sh) does automatically:
-1. Auto-detects **Proxmox VE 8 / 9** (`pveversion` -> `proxmox-headers-$(uname -r)` / `pve-headers-$(uname -r)` / `proxmox-default-headers` + `/proc/cmdline` IOMMU check for both GRUB and `proxmox-boot-tool`) vs **Ubuntu KVM** (`linux-headers-$(uname -r)`).
+1. Auto-detects **Proxmox VE 8 / 9** (`pveversion` -> `proxmox-default-headers` + `proxmox-headers-$(uname -r)` / `pve-headers-$(uname -r)` + `patchelf` + `/proc/cmdline` IOMMU check for both GRUB and `proxmox-boot-tool`) vs **Ubuntu KVM** (`linux-headers-generic` + `linux-headers-$(uname -r)` + `patchelf`).
 2. Auto-builds and installs our clean-room open-source host replacements into `/opt/nvidia-vgpu-580`:
    - `open-nvidia-vgpud` (`nova-vgpu` Rust release binary)
    - `libopen-vgxcfg.so` (`open-vgxcfg` C library, `9/9` exports)
@@ -50,7 +50,7 @@ What [`install_vgpu_host_dkms.sh`](../scripts/install_vgpu_host_dkms.sh) does au
    - `libopen-host-rm-gp104.so` (`open-host-rm` C Tier 2B host GP104 physical RM HAL slice)
 3. Patches `kernel/nvidia/nv-kernel.o_binary` at offset `0xc85b7` (`_nv060499rm` RSA validation bypass), injects/normalizes Tesla P4 (`0x1BB3`, `SUBSYS_11D8`) profiles in `/usr/share/nvidia/vgpu/vgpuConfig.xml` via [`tools/patch_r580_vgpu_config_xml.py`](../tools/patch_r580_vgpu_config_xml.py), removes any unmanaged `/lib/modules/$(uname -r)/extra/nvidia*.ko` duplicates, and registers **`nvidia-vgpu-kvm/580.196.09`** under DKMS cleanly across kernel upgrades.
 4. Replaces legacy bare-metal configs with `/etc/modprobe.d/blacklist-nouveau.conf` and `/etc/modules-load.d/nvidia-vgpu.conf` (`nvidia`, `nvidia-vgpu-vfio`, `vfio-pci`, `mdev`).
-5. Installs clean systemd units (`nvidia-vgpud.service`, `nvidia-vgpu-mgr.service` using clean `LD_LIBRARY_PATH=/opt/nvidia-vgpu-580/lib`, `nvidia-xid-logd.service`).
+5. Installs clean systemd units (`nvidia-vgpu-dkms-ensure.service`, `nvidia-vgpud.service`, `nvidia-vgpu-mgr.service` using clean `LD_LIBRARY_PATH=/opt/nvidia-vgpu-580/lib`, `nvidia-xid-logd.service`), `/usr/local/sbin/nvidia-vgpu-dkms-ensure.sh`, `/etc/apt/apt.conf.d/99-nvidia-vgpu-dkms` (APT `DPkg::Post-Invoke` hook), and `/etc/systemd/system/pve-guests.service.d/vgpu-order.conf` (in `install_proxmox_vgpu_host.sh`). See [16-PROXMOX-VGPU-UPGRADE-SAFETY-AND-RECOVERY.md](16-PROXMOX-VGPU-UPGRADE-SAFETY-AND-RECOVERY.md) for the Dec 2026 Proxmox kernel-upgrade & `ldconfig` SONAME RCA.
 
 Verify before starting VMs:
 ```bash
@@ -138,6 +138,6 @@ VM hardware profiles created by default:
 
 ## 6. Host `.24` Cleanup Summary (`2026-11-21`)
 
-Retired VMs (`/home/zero/vms/{arch,debian,ubuntu,work,images}`), stale bare-metal R580/P4 build backups (`/home/zero/{p4_work,r580-*,open-580-driver*}`), exited bare-metal containers (`jellyfin`, `selkies-webtop`) & unused Docker images, stale `/home/zero/vgpu535-build`, and unmanaged `/lib/modules/7.0.0-43-generic/extra/nvidia*.ko` duplicates were removed from `192.168.1.24`:
+Retired VMs (`/home/zero/vms/{arch,debian,ubuntu,work,images}`), stale bare-metal R580/P4 build backups (`/home/zero/{p4_work,r580-*,open-580-driver*}`), exited bare-metal containers (`jellyfin`, `selkies-webtop`) & unused Docker images, stale scratch build trees, and unmanaged `/lib/modules/7.0.0-43-generic/extra/nvidia*.ko` duplicates were removed from `192.168.1.24`:
 - **Root filesystem before cleanup**: `148G used / 74G avail (67%)`
 - **Root filesystem after cleanup**: `100G used / 122G avail (46%)` — **48 GiB reclaimed** while keeping `vm-alma`, `vm-win11`, `fastapi-dls`, `wenv`, `freerdp3-h264`, and all unrelated hardware/router projects untouched.

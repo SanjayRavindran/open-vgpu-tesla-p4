@@ -292,8 +292,8 @@ mod tests {
         let (pre_st, _, _, _) = guest.get_static_info(&mut transport).unwrap();
         assert_eq!(pre_st, 0x56);
 
-        // Initialize guest VGX version, then issue GetStaticInfo535 + AllocRoot + RmApiControl
-        assert_eq!(guest.set_guest_system_info(&mut transport, 535, 309).unwrap(), 0);
+        // Initialize guest VGX version, then issue GetStaticInfoV1 + AllocRoot + RmApiControl
+        assert_eq!(guest.set_guest_system_info(&mut transport, 580, 196).unwrap(), 0);
         assert!(guest.vgx_initialized);
         let (st, fb_bytes, dev_id, subsys_id) = guest.get_static_info(&mut transport).unwrap();
         assert_eq!(st, 0);

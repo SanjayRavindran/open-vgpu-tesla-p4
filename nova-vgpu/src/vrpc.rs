@@ -1,5 +1,5 @@
 //! Clean-room Guest <-> Host `"VRPC"` (`0x43505256`) RPC protocol and shared-ring
-//! engine reverse-engineered from `libnvidia-vgpu.so.535.309.01` (`0x1c4870.c`, `0x1c73d0.c`).
+//! engine for `libnvidia-vgpu.so.580.196.09`.
 
 use crate::{VgpuError, VgpuResult};
 
@@ -10,14 +10,14 @@ pub const VRPC_VERSION_3_0: u32 = 0x0300_0000;
 /// Size of the VRPC message header in bytes (`0x20`).
 pub const VRPC_HEADER_BYTES: usize = 32;
 
-/// Observed VRPC function IDs from `535.309.01` `nv-kernel.o_binary` & `_nv011617vgpu`.
+/// Observed VRPC function IDs from `nv-kernel.o_binary` & vGPU RPC dispatch.
 #[repr(u32)]
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum VrpcFuncId {
     Nop = 0x00,
     SetGuestSystemInfo = 0x01,
     AllocRoot = 0x02,
-    AllocDevice535 = 0x03,
+    AllocDeviceV1 = 0x03,
     AllocDevice = 0x04,
     AllocSubdevice = 0x05,
     AllocMemory = 0x06,
@@ -32,7 +32,7 @@ pub enum VrpcFuncId {
     BindContextDma = 0x10,
     SetObject = 0x13,
     IdleChannels = 0x14,
-    IdleChannels535 = 0x16,
+    IdleChannelsV1 = 0x16,
     RmApiControl = 0x1a,
     GetEngineInfo = 0x1e,
     SetGuestFbInfo = 0x20,
@@ -40,7 +40,7 @@ pub enum VrpcFuncId {
     UnsetGuestSemaMem = 0x22,
     SetGuestBar1Info = 0x24,
     Log = 0x25,
-    GetStaticInfo535 = 0x32,
+    GetStaticInfoV1 = 0x32,
     SetGuestSystemInfoExt = 0x3f,
     GetStaticInfo2 = 0x4c,
     GetConsolidatedStaticInfo = 0x4f,
@@ -55,7 +55,7 @@ impl VrpcFuncId {
             0x00 => Self::Nop,
             0x01 => Self::SetGuestSystemInfo,
             0x02 => Self::AllocRoot,
-            0x03 => Self::AllocDevice535,
+            0x03 => Self::AllocDeviceV1,
             0x04 => Self::AllocDevice,
             0x05 => Self::AllocSubdevice,
             0x06 => Self::AllocMemory,
@@ -70,7 +70,7 @@ impl VrpcFuncId {
             0x10 => Self::BindContextDma,
             0x13 => Self::SetObject,
             0x14 => Self::IdleChannels,
-            0x16 => Self::IdleChannels535,
+            0x16 => Self::IdleChannelsV1,
             0x1a => Self::RmApiControl,
             0x1e => Self::GetEngineInfo,
             0x20 => Self::SetGuestFbInfo,
@@ -78,7 +78,7 @@ impl VrpcFuncId {
             0x22 => Self::UnsetGuestSemaMem,
             0x24 => Self::SetGuestBar1Info,
             0x25 => Self::Log,
-            0x32 => Self::GetStaticInfo535,
+            0x32 => Self::GetStaticInfoV1,
             0x3f => Self::SetGuestSystemInfoExt,
             0x4c => Self::GetStaticInfo2,
             0x4f => Self::GetConsolidatedStaticInfo,
@@ -93,7 +93,7 @@ impl VrpcFuncId {
             Self::Nop => 0x00,
             Self::SetGuestSystemInfo => 0x01,
             Self::AllocRoot => 0x02,
-            Self::AllocDevice535 => 0x03,
+            Self::AllocDeviceV1 => 0x03,
             Self::AllocDevice => 0x04,
             Self::AllocSubdevice => 0x05,
             Self::AllocMemory => 0x06,
@@ -108,7 +108,7 @@ impl VrpcFuncId {
             Self::BindContextDma => 0x10,
             Self::SetObject => 0x13,
             Self::IdleChannels => 0x14,
-            Self::IdleChannels535 => 0x16,
+            Self::IdleChannelsV1 => 0x16,
             Self::RmApiControl => 0x1a,
             Self::GetEngineInfo => 0x1e,
             Self::SetGuestFbInfo => 0x20,
@@ -116,7 +116,7 @@ impl VrpcFuncId {
             Self::UnsetGuestSemaMem => 0x22,
             Self::SetGuestBar1Info => 0x24,
             Self::Log => 0x25,
-            Self::GetStaticInfo535 => 0x32,
+            Self::GetStaticInfoV1 => 0x32,
             Self::SetGuestSystemInfoExt => 0x3f,
             Self::GetStaticInfo2 => 0x4c,
             Self::GetConsolidatedStaticInfo => 0x4f,
@@ -275,7 +275,7 @@ impl VrpcEngine {
                     0
                 }
             }
-            VrpcFuncId::GetStaticInfo | VrpcFuncId::GetStaticInfo535 | VrpcFuncId::GetStaticInfo2 => {
+            VrpcFuncId::GetStaticInfo | VrpcFuncId::GetStaticInfoV1 | VrpcFuncId::GetStaticInfo2 => {
                 // Populate guest FB size & virtual PCI IDs in payload if buffer is large enough.
                 if msg_buf.len() >= VRPC_HEADER_BYTES + 16 {
                     msg_buf[VRPC_HEADER_BYTES..VRPC_HEADER_BYTES + 8]
@@ -289,7 +289,7 @@ impl VrpcEngine {
             }
             VrpcFuncId::Nop
             | VrpcFuncId::AllocRoot
-            | VrpcFuncId::AllocDevice535
+            | VrpcFuncId::AllocDeviceV1
             | VrpcFuncId::AllocDevice
             | VrpcFuncId::AllocSubdevice
             | VrpcFuncId::AllocMemory
@@ -304,7 +304,7 @@ impl VrpcEngine {
             | VrpcFuncId::BindContextDma
             | VrpcFuncId::SetObject
             | VrpcFuncId::IdleChannels
-            | VrpcFuncId::IdleChannels535
+            | VrpcFuncId::IdleChannelsV1
             | VrpcFuncId::RmApiControl
             | VrpcFuncId::GetEngineInfo
             | VrpcFuncId::SetGuestFbInfo

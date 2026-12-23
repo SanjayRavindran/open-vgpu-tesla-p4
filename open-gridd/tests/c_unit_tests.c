@@ -185,6 +185,121 @@ static void test_rm_mock(void) {
     gridd_rm_destroy(&rm);
 }
 
+typedef struct {
+    bool binapi_allocated;
+    bool binapi_freed;
+    uint32_t enabled_feature;
+    uint64_t expiry_epoch;
+    uint32_t license_state;
+    uint32_t disabled_feature;
+} mock_rm_r580_state_t;
+
+static uint32_t mock_alloc_r580(void *ctx, int fd, uint32_t hc, uint32_t hp, uint32_t ho,
+                                uint32_t cls, void *p, uint32_t sz, uint32_t *out) {
+    (void)fd; (void)hc; (void)hp; (void)ho; (void)p;
+    mock_rm_r580_state_t *st = (mock_rm_r580_state_t *)ctx;
+    if (cls == 0x00000000U) {
+        if (out) *out = 0xc1d00002U;
+        return 0U;
+    }
+    if (cls == 0x0080U && sz != 0x38U) {
+        return 0x1fU;
+    }
+    if (cls == NV2081_BINAPI_CLASS) {
+        if (sz != 4U) return 0x1fU;
+        st->binapi_allocated = true;
+    }
+    return 0U;
+}
+
+static uint32_t mock_free_r580(void *ctx, int fd, uint32_t hc, uint32_t hp, uint32_t ho) {
+    (void)fd; (void)hc; (void)hp;
+    mock_rm_r580_state_t *st = (mock_rm_r580_state_t *)ctx;
+    if ((ho & 0xffffff00U) == 0xdae00500U) {
+        st->binapi_freed = true;
+    }
+    return 0U;
+}
+
+static uint32_t mock_ctrl_r580(void *ctx, int fd, uint32_t hc, uint32_t ho,
+                               uint32_t cmd, void *params, uint32_t sz) {
+    (void)fd; (void)hc; (void)ho;
+    mock_rm_r580_state_t *st = (mock_rm_r580_state_t *)ctx;
+    uint8_t *b = (uint8_t *)params;
+    if (cmd == NV0000_CTRL_CMD_GPU_GET_ATTACHED_IDS) {
+        int32_t *ids = (int32_t *)params;
+        ids[0] = 0x100;
+        ids[1] = -1;
+    } else if (cmd == NV0080_CTRL_CMD_GPU_GET_VIRTUALIZATION_MODE) {
+        if (sz != 8U) return 0x1fU;
+        uint32_t *v = (uint32_t *)params;
+        v[0] = NV_VGPU_VIRTUALIZATION_MODE_GUEST;
+        v[1] = 0U;
+    } else if (cmd == NV2081_CTRL_CMD_GET_LICENSABLE_FEATURES) {
+        if (sz != 0x3e0U) return 0x1fU;
+        b[0] = 1;
+        uint32_t cnt = 1;
+        memcpy(b + 0x84, &cnt, 4);
+        uint32_t fcode = GRIDD_FEATURE_VWS;
+        memcpy(b + 0x88, &fcode, 4);
+        b[0x88 + 0x04] = 0;
+        snprintf((char *)(b + 0x88 + 0x86), 128, "NVIDIA RTX Virtual Workstation");
+    } else if (cmd == NV2081_CTRL_CMD_ENABLE_LICENSED_FEATURE) {
+        if (sz != 0x84U) return 0x1fU;
+        memcpy(&st->enabled_feature, b + 0x80, 4);
+    } else if (cmd == NV2081_CTRL_CMD_SET_LICENSE_STATUS) {
+        if (sz != 0x98U || b[0x80] != 1U) return 0x1fU;
+        memcpy(&st->expiry_epoch, b + 0x88, 8);
+        st->license_state = b[0x90];
+    } else if (cmd == NV2081_CTRL_CMD_DISABLE_LICENSED_FEATURE) {
+        if (sz != 4U) return 0x1fU;
+        memcpy(&st->disabled_feature, b, 4);
+    } else if (cmd == NV2081_CTRL_CMD_GET_CSP_IDENTIFIER) {
+        if (sz != 4U) return 0x1fU;
+        uint32_t csp = 0U;
+        memcpy(b, &csp, 4);
+    } else if (cmd == NV2081_CTRL_CMD_GET_UNLICENSED_STATE) {
+        if (sz != 0xb0U) return 0x1fU;
+        uint32_t state = 5U;
+        memcpy(b, &state, 4);
+    }
+    return 0U;
+}
+
+static void test_rm_mock_r580(void) {
+    mock_rm_r580_state_t mstate;
+    memset(&mstate, 0, sizeof(mstate));
+    gridd_rm_ops_t ops = {
+        .open_ctl = mock_open,
+        .close_ctl = mock_close,
+        .rm_alloc = mock_alloc_r580,
+        .rm_free = mock_free_r580,
+        .rm_control = mock_ctrl_r580,
+        .ctx = &mstate
+    };
+    gridd_rm_client_t rm;
+    TEST_ASSERT(gridd_rm_init(&rm, &ops) == GRIDD_OK);
+    TEST_ASSERT(mstate.binapi_allocated);
+    TEST_ASSERT(rm.is_vgpu_guest);
+    TEST_ASSERT(rm.gpus[0].h_subdevice_binapi != 0U);
+    TEST_ASSERT(gridd_rm_query_features(&rm) == GRIDD_OK);
+    TEST_ASSERT(rm.gpus[0].use_binapi_r580);
+    TEST_ASSERT(gridd_rm_gpu_supports_feature(&rm, 0, GRIDD_FEATURE_VWS, NULL));
+    TEST_ASSERT(gridd_rm_enable_feature(&rm, GRIDD_FEATURE_VWS, NULL, NULL) == GRIDD_OK);
+    TEST_ASSERT(mstate.enabled_feature == GRIDD_FEATURE_VWS);
+    TEST_ASSERT(gridd_rm_set_license_status(&rm, GRIDD_FEATURE_VWS, 1900000000U, 2U) == GRIDD_OK);
+    TEST_ASSERT(mstate.expiry_epoch == 1900000000ULL);
+    TEST_ASSERT(mstate.license_state == 2U);
+    uint32_t csp_id = 99U;
+    TEST_ASSERT(gridd_rm_get_csp_id(&rm, 0, &csp_id) == GRIDD_OK && csp_id == 0U);
+    uint32_t unlic_st = 0U;
+    TEST_ASSERT(gridd_rm_get_unlicensed_state(&rm, 0, &unlic_st) == GRIDD_OK && unlic_st == 5U);
+    TEST_ASSERT(gridd_rm_disable_feature(&rm, GRIDD_FEATURE_VWS) == GRIDD_OK);
+    TEST_ASSERT(mstate.disabled_feature == GRIDD_FEATURE_VWS);
+    gridd_rm_destroy(&rm);
+    TEST_ASSERT(mstate.binapi_freed);
+}
+
 static void test_nls_payloads(void) {
     gridd_token_config_t tok;
     memset(&tok, 0, sizeof(tok));
@@ -235,6 +350,7 @@ int main(void) {
     test_json_util();
     test_crypto_and_trusted_store();
     test_rm_mock();
+    test_rm_mock_r580();
     test_nls_payloads();
     printf("All C unit tests passed.\n");
     return 0;

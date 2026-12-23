@@ -117,6 +117,7 @@ Per initialized RM client (`hClient`):
 - Per GPU `i` (`0 <= i < gpu_count`):
   - `hDevice = 0xdae00100 | i` (RM class `0x0080` `NV01_DEVICE_0`)
   - `hSubDevice = 0xdae00200 | i` (RM class `0x2080` `NV20_SUBDEVICE_0`)
+  - `hSubDeviceBinApi = 0xdae00500 | i` (RM class `0x2081` `NV2081_BINAPI`, R580+ parent `hSubDevice`)
   - `hVgpu = 0xdae00300 | i` (RM class `0xa080` `KEPLER_DEVICE_VGPU`, allocated when `virtualization_mode == 2`)
 
 ### 5.3 RM Control Commands (`NV_ESC_RM_CONTROL`)
@@ -128,7 +129,7 @@ Per initialized RM client (`hClient`):
 | `0x00000202` | `0x28` (40 B) | Get GPU instance details for a GPU ID |
 | `0x00000215` | `0x84` (132 B) | Attach GPUs (probe `0xffffffff` / `0xffff`) |
 | `0x00800287` | `4` B | Modify SW state persistence (`uint32 enable`) |
-| `0x00800289` | `4` B | Get virtualization mode (`2` = vGPU guest) |
+| `0x00800289` | `4` B / `8` B (R580+) | Get virtualization mode (`2` = vGPU guest) |
 | `0x20800164` | `4` B | Disable licensed feature on subdevice |
 | `0x20800186` | `0x84` (132 B) | Enable feature type (`uint32 feature_type`; returns active feature if reboot required) |
 | `0x20800187` | `0x8c` (140 B) | Set license status, `uint32 expiry`, `uint8 license_state` |
@@ -137,6 +138,12 @@ Per initialized RM client (`hClient`):
 | `0x20801801` | `0x10` (16 B) | Query GPU PCI vendor/device IDs (checks `0x13f2` Tesla M60 special handling) |
 | `0x20803601` | `0x48` (72 B) | Query GSP firmware status (byte at offset 4: `!= 0` means GSP enabled; `FeatureType=4` requires GSP enabled, `1..3` require GSP disabled on non-vGPU) |
 | `0x20808161` | `0x3b8` (952 B) | Query licensable features, feature count, and product names |
+| `0x20810108` | `0x3e0` (992 B) | R580+ `NV2081_BINAPI` query licensable features (`0x118` B stride, `active` at `+0x04`, `product_name` at `+0x86`) |
+| `0x20810109` | `0xb0` (176 B) | R580+ `NV2081_BINAPI` query unlicensed state machine state |
+| `0x2081010a` | `0x84` (132 B) | R580+ `NV2081_BINAPI` enable licensed feature type |
+| `0x2081010b` | `0x98` (152 B) | R580+ `NV2081_BINAPI` set license status (`uint64 expiry` at `+0x88`, `uint8 license_state` at `+0x90`) |
+| `0x2081010c` | `4` B | R580+ `NV2081_BINAPI` disable licensed feature |
+| `0x2081010e` | `4` B | R580+ `NV2081_BINAPI` query CSP identifier |
 
 ### 5.4 Unlicensed State Machine Monitor
 When no GPU already reports an active/unrestricted state (`0x20808161`), a monitor thread wakes every 30 seconds (via `select()` on the shutdown self-pipe), confirms `/proc/driver/nvidia` is accessible, and polls `0x2080018c`:

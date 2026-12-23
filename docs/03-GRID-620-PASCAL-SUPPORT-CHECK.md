@@ -17,7 +17,7 @@ Packages: `NVIDIA-GRID-Linux-KVM-620.70.04-620.70.06-621.14/` (host `NVIDIA-Linu
 
 ## Inconclusive check (do not rely on it)
 
-Counting `kern_gpu_gp100.c`-style filename strings in the proprietary `kernel/nvidia/nv-kernel.o_binary` returned 0 for 620 host, 620 guest **and 535 guest**. Since 535 is known to support Pascal, the binary is simply stripped of those strings; this test says nothing about Pascal HAL presence in 620.
+Counting `kern_gpu_gp100.c`-style filename strings in the proprietary `kernel/nvidia/nv-kernel.o_binary` returned 0 for 620 host, 620 guest **and R580 guest**. Since R580 is known to support Pascal, the binary is simply stripped of those strings; this test says nothing about Pascal HAL presence in 620.
 
 ## Consequences
 

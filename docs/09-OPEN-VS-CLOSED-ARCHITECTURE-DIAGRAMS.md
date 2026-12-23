@@ -117,7 +117,6 @@ flowchart TB
         VDEV["Virtual PCIe 0000:00:03.0 (10de:1bb3 SUBSYS 11D8 GRID P4-4Q, BAR0 0x8f000 VRPC)"]:::vhw
     end
 
-    PTX_PATCH -. "patches CUDA PTX kernel" .-> GRD
     AL_PROV -. "configures env, EGL, DLS token" .-> GTK4
     GNOME --> GTK4
     GNOME --> EGL_WL
@@ -132,7 +131,7 @@ flowchart TB
     NVENC --> DRM
     NV_GL --> DRM
     GRIDD -- "HTTPS :443 FastAPI-DLS + RM 0x20808161/0x20800187" --> VDEV
-    DRM <-. "optional fallback" .-> G_CORE
+    DRM <-. "research loopback" .-> OPEN_G
     DRM -- "BAR0 0x8f000 trap + VRPC ring -> Host open-nvidia-vgpu-mgr" --> VDEV
 ```
 
@@ -209,24 +208,24 @@ sequenceDiagram
 
 ## 4. Component Boundary Summary
 
-| Component | Layer | Origin | License / Binary State | Responsibility |
-| :--- | :--- | :--- | :--- | :--- |
-| `open-nvidia-vgpud` | Host Userspace | **Ours** | Open (Rust, GPL-2.0) | Parses `vgpuConfig.xml`, expands license strings, registers 12 Tesla P4 types in RM |
-| `libopen-vgxcfg.so` | Host Userspace | **Ours** | Open (C, 0-diff parity) | Exports all 9 `vgxConfig*` XML query functions |
-| `open-nvidia-xid-logd` | Host Userspace | **Ours** | Open (C) | Monitors NVML XID events cleanly via `dlopen`, logs 76-char Base64 dumps |
-| `open-nvidia-vgpu-mgr` | Host Userspace | **Ours** | Open (C, 60 `vmiop*` exports) | Binds `/dev/nvidia-vgpuctl` & `/dev/nvidia-vgpu%d`, forks per-VM `vgpu` workers, hosts `vmiop-env` ABI |
-| `open-nvidia-smi` / `libopen-nvidia-ml.so` | Host Userspace | **Ours** | Open (C, `libnvidia-ml.so.1`) | Direct `/dev/nvidiactl` RM telemetry (`0x2080*`, `0xa081*`), vGPU instance/type queries, and 89-col / CSV CLI |
-| `libopen-nvidia-vgpu.so` | Host Userspace | **Ours** | Open (C, `VER_5_0`/`VER_2_0` plugin) | Clean-room GP104 `vmiop` mediator (`47/47` VRPCs, PFN pinning, BAR1/USERD MMIO forwarding, `0x50` `67,416` B & `0x9c` `31,536` B serializers + hybrid interposer) |
-| `libopen-host-rm-gp104.so` | Host RM HAL Slice | **Ours** | Open (C, `open-host-rm/`) | Category #1 signed Falcon WPR1/ACR LSF header builder (`8/8` Falcons), `NV_PMC_ENABLE`/BAR1/BAR2 bringup, `22` vGPU profiles, 50/50 `GRID P4-4Q` (`2×2048` CHID) split |
-| `open-vgpu-guest` / `nova_vgpu_guest.ko` | Linux Guest Kernel | **Ours** | Open (C, `Dual MIT/GPL`) | BAR0 `0x8f000` `"VRPC"` guest transport (`GP_IN_RING` `0x80b`) + zero-blob `open-gpu-kernel-modules` `nvidia*.ko` overlay |
-| `libopen-nvidia-encode.so` | Linux Guest Userspace | **Ours** | Open (C, `libnvidia-encode.so.1`) | Clean-room NVENC `13.0` (`0xd0`) library (`libc.so.6` only, `10/10` exports, `43/43` slots, `45/45` `NvTool` APIs, GP104 `NVC2B7` `0xc2b7` H.264/HEVC 8/10-bit 4:2:0 & 4:4:4 + cached BL16 swizzle) |
-| `open-gridd` | Linux Guest Userspace | **Ours** | Open (C11, OpenSSL 3.x) | Clean-room Linux NLS/DLS licensing daemon (`/usr/bin/nvidia-gridd`): RSA-2048 JWT `.tok` check, PKCE auth, AES-256-GCM store, RM `0x20808161`/`0x20800187` status, live FastAPI-DLS verified |
-| `FastAPI-DLS` | Host Service | Upstream Open | Open (Python/Docker/systemd) | Issues TLS licensing tokens & leases (`192.168.1.24:443`) |
-| `nvidia-vgpu-vfio.ko` | Host Kernel | NVIDIA / DKMS | Open (MIT C) | KVM/VFIO `mdev` lifecycle and BAR0/VRPC trap forwarding |
-| `nvidia.ko` (`nv-kernel.o_binary`) | Host Kernel | NVIDIA Proprietary | Open OS shim + Closed core | Non-GSP Pascal physical silicon state machine, embedded Category #1 signed Falcon execution, channel scheduling (`0xc85b7` bypass on `580.196.09`) |
-| `libnvidia-vgpu.so.580.196.09` | Host Userspace | NVIDIA Proprietary | Closed `.so` plugin (optional backend) | Retained behind `libopen-nvidia-vgpu.so` in hybrid mode (`/opt/nvidia-vgpu-580/`) for live 2-VM VRPC/DRM parity |
-| AlmaLinux `580.196.07` Stack | Linux Guest | Native R580 + Open | Open EGL/DRM/NVENC + R580 GRID | Pure Wayland GNOME 49.5 + GTK4 (`ngl`) + native CUDA `13.0` + Selkies |
-| Windows 11 `582.99 WHQL` Stack | Windows Guest | Closed + Open scripts | Closed WDDM + Open `.ps1`/XML | WDDM 3.1 DX12/CUDA/NVENC (`SUBSYS_11D810DE`) + policy-fixed RDP `:3389` without `0x200d` |
+| Component | Layer | Origin | Stability | License / Binary State | Responsibility |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `open-nvidia-vgpud` | Host Userspace | **Ours** | **Stable** | Open (Rust, GPL-2.0) | Parses `vgpuConfig.xml`, expands license strings, registers 12 Tesla P4 types in RM |
+| `libopen-vgxcfg.so` | Host Userspace | **Ours** | **Stable** | Open (C, 0-diff parity) | Exports all 9 `vgxConfig*` XML query functions |
+| `open-nvidia-xid-logd` | Host Userspace | **Ours** | **Stable** | Open (C) | Monitors NVML XID events cleanly via `dlopen`, logs 76-char Base64 dumps |
+| `open-nvidia-vgpu-mgr` | Host Userspace | **Ours** | **Stable** | Open (C, 60 `vmiop*` exports) | Binds `/dev/nvidia-vgpuctl` & `/dev/nvidia-vgpu%d`, forks per-VM `vgpu` workers, hosts `vmiop-env` ABI |
+| `open-nvidia-smi` / `libopen-nvidia-ml.so` | Host Userspace | **Ours** | **Stable** | Open (C, `libnvidia-ml.so.1`) | Direct `/dev/nvidiactl` RM telemetry (`0x2080*`, `0xa081*`), vGPU instance/type queries, and 89-col / CSV CLI |
+| `open-gridd` | Linux Guest Userspace | **Ours** | **Stable** | Open (C11, OpenSSL 3.x) | Clean-room Linux NLS/DLS licensing daemon (`/usr/bin/nvidia-gridd`): RSA-2048 JWT `.tok` check, PKCE auth, AES-256-GCM store, RM `0x20808161`/`0x20800187` status, live FastAPI-DLS verified |
+| `libopen-nvidia-vgpu.so` | Host Userspace | **Ours** | Experimental (`experimental/`) | Open (C, `VER_5_0`/`VER_2_0` plugin) | Clean-room GP104 `vmiop` mediator (`47/47` VRPCs, PFN pinning, BAR1/USERD MMIO forwarding, `0x50` `67,416` B & `0x9c` `31,536` B serializers + hybrid interposer) |
+| `libopen-host-rm-gp104.so` | Host RM HAL Slice | **Ours** | Experimental (`experimental/`) | Open (C, `experimental/open-host-rm/`) | Category #1 signed Falcon WPR1/ACR LSF header builder (`8/8` Falcons), `NV_PMC_ENABLE`/BAR1/BAR2 bringup, `22` vGPU profiles, 50/50 `GRID P4-4Q` (`2×2048` CHID) split |
+| `open-vgpu-guest` / `nova_vgpu_guest.ko` | Linux Guest Kernel | **Ours** | Experimental (`experimental/`) | Open (C, `Dual MIT/GPL`) | BAR0 `0x8f000` `"VRPC"` guest transport (`GP_IN_RING` `0x80b`) + zero-blob `open-gpu-kernel-modules` `nvidia*.ko` overlay |
+| `libopen-nvidia-encode.so` | Linux Guest Userspace | **Ours** | Experimental (`experimental/`) | Open (C, `libnvidia-encode.so.1`) | Clean-room NVENC `13.0` (`0xd0`) library (`libc.so.6` only, `10/10` exports, `43/43` slots, `45/45` `NvTool` APIs, GP104 `NVC2B7` `0xc2b7` H.264/HEVC 8/10-bit 4:2:0 & 4:4:4 + cached BL16 swizzle) |
+| `FastAPI-DLS` | Host Service | Upstream Open | Upstream Open | Open (Python/Docker/systemd) | Issues TLS licensing tokens & leases (`192.168.1.24:443`) |
+| `nvidia-vgpu-vfio.ko` | Host Kernel | NVIDIA / DKMS | Upstream Open | Open (MIT C) | KVM/VFIO `mdev` lifecycle and BAR0/VRPC trap forwarding |
+| `nvidia.ko` (`nv-kernel.o_binary`) | Host Kernel | NVIDIA Proprietary | Proprietary | Open OS shim + Closed core | Non-GSP Pascal physical silicon state machine, embedded Category #1 signed Falcon execution, channel scheduling (`0xc85b7` bypass on `580.196.09`) |
+| `libnvidia-vgpu.so.580.196.09` | Host Userspace | NVIDIA Proprietary | Proprietary | Closed `.so` plugin (optional backend) | Retained behind `libopen-nvidia-vgpu.so` in hybrid mode (`/opt/nvidia-vgpu-580/`) for live 2-VM VRPC/DRM parity |
+| AlmaLinux `580.196.07` Stack | Linux Guest | Native R580 + Open | Mixed | Open EGL/DRM/NVENC + R580 GRID | Pure Wayland GNOME 49.5 + GTK4 (`ngl`) + native CUDA `13.0` + Selkies |
+| Windows 11 `582.99 WHQL` Stack | Windows Guest | Closed + Open scripts | Proprietary | Closed WDDM + Open `.ps1`/XML | WDDM 3.1 DX12/CUDA/NVENC (`SUBSYS_11D810DE`) + policy-fixed RDP `:3389` without `0x200d` |
 
 ---
 

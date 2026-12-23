@@ -1,7 +1,7 @@
 # Disclaimer, Risk Notice, AI/LLM Usage Disclosure & Clean-Room Boundary
 
 ## 1. No Warranty & High-Risk Experimental Software Notice
-THIS REPOSITORY — INCLUDING ALL RUST SOURCE CODE (`nova-vgpu/`), LINUX KERNEL MODULES (`kmods/`), SHELL/PYTHON EXTRACTION AND PATCHING SCRIPTS (`scripts/`, `tools/`), RDP PROFILES (`rdp/`), TESTS (`tests/`), AND TECHNICAL DOCUMENTATION (`docs/`) — IS PROVIDED **"AS IS"**, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT.
+THIS REPOSITORY — INCLUDING ALL RUST SOURCE CODE (`nova-vgpu/`), LINUX KERNEL MODULES (`experimental/kmods/`), SHELL/PYTHON EXTRACTION AND PATCHING SCRIPTS (`scripts/`, `tools/`), RDP PROFILES (`rdp/`), TESTS (`tests/`), AND TECHNICAL DOCUMENTATION (`docs/`) — IS PROVIDED **"AS IS"**, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT.
 
 **Operational & Hardware Risks:**
 - **Kernel & Host Instability:** Loading experimental out-of-tree Linux kernel modules (`nova_vgpu_mdev`, `nova_vgpu_guest`) or patching host/guest GPU drivers across newer kernels (`Linux 7.0–7.3+`) can cause kernel panics, hard lockups, GPU hangs, or Windows BSODs.
@@ -14,7 +14,7 @@ By using any code, script, or instruction in this repository, **you assume 100% 
 ## 2. AI / Large Language Model (LLM) Usage Disclosure
 **An AI / Large Language Model (LLM) agent extensively assisted in creating this repository**, including:
 - Synthesizing clean-room reverse-engineering notes and ELF/Falcon analysis summaries (`evidence/`, `docs/`),
-- Writing and refactoring the Rust `nova-vgpu` crate (`nova-vgpu/`), clean-room C host/guest daemons (`open-*`), Linux kernel modules (`kmods/`), Python/Bash/PowerShell provisioning and patching scripts (`scripts/`, `tools/`), `.rdp` templates (`rdp/`), and automated/live test harnesses (`tests/`),
+- Writing and refactoring the Rust `nova-vgpu` crate (`nova-vgpu/`), clean-room C host/guest daemons (`open-*`), Linux kernel modules (`experimental/kmods/`), Python/Bash/PowerShell provisioning and patching scripts (`scripts/`, `tools/`), `.rdp` templates (`rdp/`), and automated/live test harnesses (`tests/`),
 - Executing and troubleshooting multi-VM deployment tests across AlmaLinux 10.3, Ubuntu 26.04 LTS, and Windows 11 24H2.
 
 LLM-generated systems and kernel code may contain subtle logic bugs, race conditions, security flaws, or version-specific assumptions. **You must independently review, audit, and test all code and scripts before running them on any machine you care about.**

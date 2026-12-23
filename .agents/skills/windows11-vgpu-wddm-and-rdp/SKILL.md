@@ -28,7 +28,7 @@ $inf = (Get-ChildItem "C:\Windows\System32\DriverStore\FileRepository\nvgridsw.i
 pnputil /add-driver $inf /install
 Get-PnpDevice -Class Display -PresentOnly | Select-Object Status, FriendlyName, InstanceId
 ```
-*(Always sort `nvgridsw.inf_amd64_*` by `LastWriteTime -Descending` so old `539.72` DriverStore entries are not picked first!)*
+*(Always sort `nvgridsw.inf_amd64_*` by `LastWriteTime -Descending` so the newest `582.99` DriverStore entry is selected first!)*
 
 ### 2. Patch `582.99` `nvxdapix.dll` with `gridd-unlock-patcher` for `fastapi-dls`
 Closed R570/R580 Windows GRID drivers pin NVIDIA's licensing CA inside `nvxdapix.dll`:

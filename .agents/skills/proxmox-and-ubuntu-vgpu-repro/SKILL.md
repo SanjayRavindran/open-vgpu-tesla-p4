@@ -13,7 +13,7 @@ description: >-
 
 ## 1. Host DKMS + Open-Source Daemons (`Ubuntu KVM` OR `Proxmox VE 8/9`)
 Both distributions run mainline Linux kernels with IOMMU (`intel_iommu=on iommu=pt`) and UEFI/OVMF.
-`install_vgpu_host_dkms.sh` auto-detects `pveversion` vs Ubuntu, builds `nvidia-vgpu-kvm/580.196.09` from `kernel/` (with `_nv060499rm` RSA signature bypass at `0xc85b7`), patches `/usr/share/nvidia/vgpu/vgpuConfig.xml` via `tools/patch_r580_vgpu_config_xml.py` (`10de:1bb3`, `subsystemId="0x11D8"`), installs all clean-room open-source host artifacts into `/opt/nvidia-vgpu-580/` (`open-nvidia-vgpud`, `libopen-vgxcfg.so`, `open-nvidia-xid-logd`, `open-nvidia-vgpu-mgr` with `0x98`-byte `SET_VM_NAME`, `open-nvidia-smi`, `libopen-nvidia-ml.so`, `libopen-nvidia-vgpu.so`, `libopen-host-rm-gp104.so`), removes deprecated R535 libraries, and configures clean `systemd` units (`nvidia-vgpu-mgr.service` using `LD_LIBRARY_PATH=/opt/nvidia-vgpu-580/lib`):
+`install_vgpu_host_dkms.sh` auto-detects `pveversion` vs Ubuntu, builds `nvidia-vgpu-kvm/580.196.09` from `kernel/` (with `_nv060499rm` RSA signature bypass at `0xc85b7`), patches `/usr/share/nvidia/vgpu/vgpuConfig.xml` via `tools/patch_r580_vgpu_config_xml.py` (`10de:1bb3`, `subsystemId="0x11D8"`), installs all clean-room open-source host artifacts into `/opt/nvidia-vgpu-580/` (`open-nvidia-vgpud`, `libopen-vgxcfg.so`, `open-nvidia-xid-logd`, `open-nvidia-vgpu-mgr` with `0x98`-byte `SET_VM_NAME`, `open-nvidia-smi`, `libopen-nvidia-ml.so`, `libopen-nvidia-vgpu.so`, `libopen-host-rm-gp104.so`), and configures clean `systemd` units (`nvidia-vgpu-mgr.service` using `LD_LIBRARY_PATH=/opt/nvidia-vgpu-580/lib`):
 ```bash
 # Dedicated One-Shot Proxmox VE 8/9 Host Configurator:
 sudo bash scripts/install_proxmox_vgpu_host.sh \
@@ -37,6 +37,11 @@ dkms status
 modinfo -n nvidia nvidia_vgpu_vfio
 ls /sys/bus/pci/devices/0000:01:00.0/mdev_supported_types/
 ```
+Upgrade-Safety Guarantees (installed automatically by `install_proxmox_vgpu_host.sh` / `install_vgpu_host_dkms.sh`):
+- Installs `proxmox-default-headers` (Proxmox) or `linux-headers-generic` (Ubuntu) alongside pinned headers and `patchelf` so future kernel upgrades pull matching headers.
+- Installs `/etc/apt/apt.conf.d/99-nvidia-vgpu-dkms` -> `/usr/local/sbin/nvidia-vgpu-dkms-ensure.sh --apt-hook` so DKMS rebuilds after `dpkg` completes (even when Proxmox `proxmox-headers-*.postinst` is a no-op).
+- Installs `nvidia-vgpu-dkms-ensure.service` (`Before=nvidia-vgpud.service nvidia-xid-logd.service nvidia-vgpu-mgr.service`) and `pve-guests.service.d/vgpu-order.conf` (`After=nvidia-vgpud.service nvidia-vgpu-mgr.service`).
+- Ensures `libopen-nvidia-vgpu.so` carries distinct `DT_SONAME=libopen-nvidia-vgpu.so` so `ldconfig` never overwrites `libnvidia-vgpu.so -> libnvidia-vgpu.so.580.196.09`.
 
 ## 2. FastAPI-DLS License Server (v2.x, supports vGPU `17.x`/`18.x`/`19.x` R580)
 - **Ubuntu KVM (Docker Engine)**:

@@ -296,11 +296,17 @@ gridd_status_t gridd_rm_init(gridd_rm_client_t *client, const gridd_rm_ops_t *op
         }
         memcpy(&g->gpu_instance, id_info + 8, 4);
 
-        uint8_t dev_alloc[0x28];
-        memset(dev_alloc, 0, sizeof(dev_alloc));
-        memcpy(dev_alloc, &g->gpu_instance, 4);
+        uint8_t dev_alloc_580[0x38];
+        memset(dev_alloc_580, 0, sizeof(dev_alloc_580));
+        memcpy(dev_alloc_580, &g->gpu_instance, 4);
         g->h_device = 0xdae00100U | i;
-        st = rm_alloc(client, client->h_client, g->h_device, 0x0080U, dev_alloc, sizeof(dev_alloc), NULL);
+        st = rm_alloc(client, client->h_client, g->h_device, 0x0080U, dev_alloc_580, sizeof(dev_alloc_580), NULL);
+        if (st != 0) {
+            uint8_t dev_alloc[0x28];
+            memset(dev_alloc, 0, sizeof(dev_alloc));
+            memcpy(dev_alloc, &g->gpu_instance, 4);
+            st = rm_alloc(client, client->h_client, g->h_device, 0x0080U, dev_alloc, sizeof(dev_alloc), NULL);
+        }
         if (st != 0) {
             uint8_t dev_alloc_lg[128];
             memset(dev_alloc_lg, 0, sizeof(dev_alloc_lg));
@@ -323,16 +329,23 @@ gridd_status_t gridd_rm_init(gridd_rm_client_t *client, const gridd_rm_ops_t *op
             return GRIDD_ERR_RM;
         }
 
+        uint32_t binapi_alloc = 0U;
+        g->h_subdevice_binapi = 0xdae00500U | i;
+        st = rm_alloc(client, g->h_subdevice, g->h_subdevice_binapi, NV2081_BINAPI_CLASS,
+                      &binapi_alloc, sizeof(binapi_alloc), NULL);
+        if (st != 0) {
+            g->h_subdevice_binapi = 0;
+        }
+
         uint32_t vmode = 0;
-        st = rm_ctrl(client, g->h_device, NV0080_CTRL_CMD_GPU_GET_VIRTUALIZATION_MODE, &vmode, sizeof(vmode));
-        if (st == 0x34U) {
-            /* R580+ widened NV0080_CTRL_GPU_GET_VIRTUALIZATION_MODE_PARAMS to 8 bytes. */
-            uint32_t vmode_r580[2] = {0, 0};
+        uint32_t vmode_r580[2] = {0, 0};
+        st = rm_ctrl(client, g->h_device, NV0080_CTRL_CMD_GPU_GET_VIRTUALIZATION_MODE,
+                     vmode_r580, sizeof(vmode_r580));
+        if (st == 0) {
+            vmode = vmode_r580[0];
+        } else {
             st = rm_ctrl(client, g->h_device, NV0080_CTRL_CMD_GPU_GET_VIRTUALIZATION_MODE,
-                         vmode_r580, sizeof(vmode_r580));
-            if (st == 0) {
-                vmode = vmode_r580[0];
-            }
+                         &vmode, sizeof(vmode));
         }
         if (st != 0) {
             LOG_E("Failed to determine virtualization mode for device %u, err code 0x%x", i, st);
@@ -362,6 +375,7 @@ void gridd_rm_destroy(gridd_rm_client_t *client) {
         for (uint32_t i = 0; i < client->gpu_count; ++i) {
             gridd_rm_gpu_t *g = &client->gpus[i];
             if (g->h_vgpu) client->ops->rm_free(client->ops->ctx, client->ctl_fd, client->h_client, g->h_device, g->h_vgpu);
+            if (g->h_subdevice_binapi) client->ops->rm_free(client->ops->ctx, client->ctl_fd, client->h_client, g->h_subdevice, g->h_subdevice_binapi);
             if (g->h_subdevice) client->ops->rm_free(client->ops->ctx, client->ctl_fd, client->h_client, g->h_device, g->h_subdevice);
             if (g->h_device) client->ops->rm_free(client->ops->ctx, client->ctl_fd, client->h_client, client->h_client, g->h_device);
         }
@@ -381,7 +395,7 @@ gridd_status_t gridd_rm_set_sw_persistence(gridd_rm_client_t *client, bool enabl
     for (uint32_t i = 0; i < client->gpu_count; ++i) {
         uint32_t st = rm_ctrl(client, client->gpus[i].h_device,
                               NV0080_CTRL_CMD_GPU_MODIFY_SW_STATE_PERSISTENCE, &val, sizeof(val));
-        if (st != 0) {
+        if (st != 0 && st != 0x56U) {
             LOG_E("Failed to modify persistence state, err code: 0x%x", st);
             return GRIDD_ERR_RM;
         }
@@ -394,36 +408,68 @@ gridd_status_t gridd_rm_query_features(gridd_rm_client_t *client) {
     bool any_licensable = false;
 
     for (uint32_t i = 0; i < client->gpu_count; ++i) {
-        uint8_t buf[0x3b8];
-        memset(buf, 0, sizeof(buf));
-        uint32_t st = rm_ctrl(client, client->gpus[i].h_subdevice,
-                              NV2080_CTRL_CMD_GPU_GET_LICENSABLE_FEATURES, buf, sizeof(buf));
-        if (st != 0) {
-            LOG_E("Failed to read licensable features for GPU %u, err code: 0x%x", i, st);
-            return GRIDD_ERR_RM;
+        gridd_rm_gpu_t *g = &client->gpus[i];
+        bool parsed_binapi = false;
+
+        if (g->h_subdevice_binapi != 0) {
+            uint8_t buf580[0x3e0];
+            memset(buf580, 0, sizeof(buf580));
+            uint32_t st580 = rm_ctrl(client, g->h_subdevice_binapi,
+                                     NV2081_CTRL_CMD_GET_LICENSABLE_FEATURES, buf580, sizeof(buf580));
+            uint32_t feat_cnt580 = 0;
+            memcpy(&feat_cnt580, buf580 + 0x84, 4);
+            if (st580 == 0 && (buf580[0] != 0 || feat_cnt580 > 0)) {
+                g->use_binapi_r580 = true;
+                g->licensable = (buf580[0] != 0);
+                if (g->licensable) any_licensable = true;
+
+                if (feat_cnt580 > GRIDD_MAX_FEATURES) feat_cnt580 = GRIDD_MAX_FEATURES;
+                g->feature_count = feat_cnt580;
+
+                for (uint32_t f = 0; f < feat_cnt580; ++f) {
+                    size_t off = 0x88 + (size_t)f * 0x118;
+                    if (off + 0x118 > sizeof(buf580)) break;
+                    memcpy(&g->features[f].feature_code, buf580 + off, 4);
+                    g->features[f].active = (buf580[off + 0x04U] == 1U);
+                    memcpy(g->features[f].product_name, buf580 + off + 0x86U, 128);
+                    g->features[f].product_name[128] = '\0';
+                }
+                parsed_binapi = true;
+            }
         }
 
-        gridd_rm_gpu_t *g = &client->gpus[i];
-        g->licensable = (buf[0] != 0);
-        if (g->licensable) any_licensable = true;
+        if (!parsed_binapi) {
+            uint8_t buf[0x3b8];
+            memset(buf, 0, sizeof(buf));
+            uint32_t st = rm_ctrl(client, g->h_subdevice,
+                                  NV2080_CTRL_CMD_GPU_GET_LICENSABLE_FEATURES, buf, sizeof(buf));
+            if (st != 0) {
+                LOG_E("Failed to read licensable features for GPU %u, err code: 0x%x", i, st);
+                return GRIDD_ERR_RM;
+            }
 
-        uint32_t feat_cnt = 0;
-        memcpy(&feat_cnt, buf + 0x84, 4);
-        if (feat_cnt > GRIDD_MAX_FEATURES) feat_cnt = GRIDD_MAX_FEATURES;
-        g->feature_count = feat_cnt;
+            g->use_binapi_r580 = false;
+            g->licensable = (buf[0] != 0);
+            if (g->licensable) any_licensable = true;
 
-        for (uint32_t f = 0; f < feat_cnt; ++f) {
-            size_t off = 0x88 + (size_t)f * 0x110;
-            if (off + 0x110 > sizeof(buf)) break;
-            memcpy(&g->features[f].feature_code, buf + off, 4);
-            if (buf[off + 0x86U] >= 0x20U && buf[off + 0x86U] < 0x7fU) {
-                memcpy(g->features[f].product_name, buf + off + 0x86U, 128);
-                g->features[f].product_name[128] = '\0';
-                g->features[f].active = (buf[off + 0x05U] == 1);
-            } else {
-                memcpy(g->features[f].product_name, buf + off + 4, 255);
-                g->features[f].product_name[255] = '\0';
-                g->features[f].active = (buf[off + 0x104U] == 1);
+            uint32_t feat_cnt = 0;
+            memcpy(&feat_cnt, buf + 0x84, 4);
+            if (feat_cnt > GRIDD_MAX_FEATURES) feat_cnt = GRIDD_MAX_FEATURES;
+            g->feature_count = feat_cnt;
+
+            for (uint32_t f = 0; f < feat_cnt; ++f) {
+                size_t off = 0x88 + (size_t)f * 0x110;
+                if (off + 0x110 > sizeof(buf)) break;
+                memcpy(&g->features[f].feature_code, buf + off, 4);
+                if (buf[off + 0x86U] >= 0x20U && buf[off + 0x86U] < 0x7fU) {
+                    memcpy(g->features[f].product_name, buf + off + 0x86U, 128);
+                    g->features[f].product_name[128] = '\0';
+                    g->features[f].active = (buf[off + 0x05U] == 1);
+                } else {
+                    memcpy(g->features[f].product_name, buf + off + 4, 255);
+                    g->features[f].product_name[255] = '\0';
+                    g->features[f].active = (buf[off + 0x104U] == 1);
+                }
             }
         }
     }
@@ -498,8 +544,15 @@ gridd_status_t gridd_rm_query_pci_ids(gridd_rm_client_t *client) {
 gridd_status_t gridd_rm_get_csp_id(gridd_rm_client_t *client, uint32_t gpu_idx, uint32_t *out_csp_id) {
     if (!client || gpu_idx >= client->gpu_count || !out_csp_id) return GRIDD_ERR_RM;
     uint32_t csp_id = 0;
-    uint32_t st = rm_ctrl(client, client->gpus[gpu_idx].h_subdevice,
-                          NV2080_CTRL_CMD_GPU_GET_CSP_IDENTIFIER, &csp_id, sizeof(csp_id));
+    uint32_t st = 0x56U;
+    if (client->gpus[gpu_idx].h_subdevice_binapi != 0) {
+        st = rm_ctrl(client, client->gpus[gpu_idx].h_subdevice_binapi,
+                     NV2081_CTRL_CMD_GET_CSP_IDENTIFIER, &csp_id, sizeof(csp_id));
+    }
+    if (st != 0) {
+        st = rm_ctrl(client, client->gpus[gpu_idx].h_subdevice,
+                     NV2080_CTRL_CMD_GPU_GET_CSP_IDENTIFIER, &csp_id, sizeof(csp_id));
+    }
     if (st != 0) {
         LOG_E("Failed to get the CSP identifier %u, err code: 0x%x", 0U, st);
         return GRIDD_ERR_RM;
@@ -522,8 +575,13 @@ gridd_status_t gridd_rm_enable_feature(gridd_rm_client_t *client, uint32_t featu
         uint8_t buf[0x84];
         memset(buf, 0, sizeof(buf));
         memcpy(buf + 0x80, &feature_code, 4);
-        uint32_t st = rm_ctrl(client, client->gpus[i].h_subdevice,
-                              NV2080_CTRL_CMD_GPU_ENABLE_LICENSED_FEATURE, buf, sizeof(buf));
+        uint32_t target_obj = (client->gpus[i].use_binapi_r580 && client->gpus[i].h_subdevice_binapi != 0)
+                                  ? client->gpus[i].h_subdevice_binapi
+                                  : client->gpus[i].h_subdevice;
+        uint32_t target_cmd = (client->gpus[i].use_binapi_r580 && client->gpus[i].h_subdevice_binapi != 0)
+                                  ? NV2081_CTRL_CMD_ENABLE_LICENSED_FEATURE
+                                  : NV2080_CTRL_CMD_GPU_ENABLE_LICENSED_FEATURE;
+        uint32_t st = rm_ctrl(client, target_obj, target_cmd, buf, sizeof(buf));
         if (st != 0 && st != 0x1fU) {
             LOG_E("Failed to enable features for GPU %u, err code: 0x%x", i, st);
             return GRIDD_ERR_RM;
@@ -549,13 +607,25 @@ gridd_status_t gridd_rm_set_license_status(gridd_rm_client_t *client, uint32_t f
     bool err = false;
     for (uint32_t i = 0; i < client->gpu_count; ++i) {
         if (!gridd_rm_gpu_supports_feature(client, i, feature_code, NULL)) continue;
-        uint8_t buf[0x8c];
-        memset(buf, 0, sizeof(buf));
-        buf[0x80] = 1;
-        memcpy(buf + 0x84, &expiry_epoch, 4);
-        buf[0x88] = state;
-        uint32_t st = rm_ctrl(client, client->gpus[i].h_subdevice,
-                              NV2080_CTRL_CMD_GPU_SET_LICENSE_STATUS, buf, sizeof(buf));
+        uint32_t st = 0;
+        if (client->gpus[i].use_binapi_r580 && client->gpus[i].h_subdevice_binapi != 0) {
+            uint8_t buf[0x98];
+            memset(buf, 0, sizeof(buf));
+            buf[0x80] = 1;
+            uint64_t exp64 = (uint64_t)expiry_epoch;
+            memcpy(buf + 0x88, &exp64, 8);
+            buf[0x90] = state;
+            st = rm_ctrl(client, client->gpus[i].h_subdevice_binapi,
+                         NV2081_CTRL_CMD_SET_LICENSE_STATUS, buf, sizeof(buf));
+        } else {
+            uint8_t buf[0x8c];
+            memset(buf, 0, sizeof(buf));
+            buf[0x80] = 1;
+            memcpy(buf + 0x84, &expiry_epoch, 4);
+            buf[0x88] = state;
+            st = rm_ctrl(client, client->gpus[i].h_subdevice,
+                         NV2080_CTRL_CMD_GPU_SET_LICENSE_STATUS, buf, sizeof(buf));
+        }
         if (st != 0) {
             LOG_E("Failed to set license status for GPU %u, err code: 0x%x", i, st);
             err = true;
@@ -570,8 +640,13 @@ gridd_status_t gridd_rm_disable_feature(gridd_rm_client_t *client, uint32_t feat
     for (uint32_t i = 0; i < client->gpu_count; ++i) {
         if (!gridd_rm_gpu_supports_feature(client, i, feature_code, NULL)) continue;
         uint32_t feat = feature_code;
-        uint32_t st = rm_ctrl(client, client->gpus[i].h_subdevice,
-                              NV2080_CTRL_CMD_GPU_DISABLE_LICENSED_FEATURE, &feat, sizeof(feat));
+        uint32_t target_obj = (client->gpus[i].use_binapi_r580 && client->gpus[i].h_subdevice_binapi != 0)
+                                  ? client->gpus[i].h_subdevice_binapi
+                                  : client->gpus[i].h_subdevice;
+        uint32_t target_cmd = (client->gpus[i].use_binapi_r580 && client->gpus[i].h_subdevice_binapi != 0)
+                                  ? NV2081_CTRL_CMD_DISABLE_LICENSED_FEATURE
+                                  : NV2080_CTRL_CMD_GPU_DISABLE_LICENSED_FEATURE;
+        uint32_t st = rm_ctrl(client, target_obj, target_cmd, &feat, sizeof(feat));
         if (st != 0) {
             LOG_E("Failed to disable licensed feature %u for GPU %u, err code: 0x%x",
                   feature_code, i, st);
@@ -635,6 +710,16 @@ gridd_status_t gridd_rm_get_telemetry(gridd_rm_client_t *client,
 gridd_status_t gridd_rm_get_unlicensed_state(gridd_rm_client_t *client, uint32_t gpu_idx,
                                              uint32_t *out_state) {
     if (!client || gpu_idx >= client->gpu_count || !out_state) return GRIDD_ERR_RM;
+    if (client->gpus[gpu_idx].h_subdevice_binapi != 0) {
+        uint8_t buf580[0xb0];
+        memset(buf580, 0, sizeof(buf580));
+        uint32_t st580 = rm_ctrl(client, client->gpus[gpu_idx].h_subdevice_binapi,
+                                 NV2081_CTRL_CMD_GET_UNLICENSED_STATE, buf580, sizeof(buf580));
+        if (st580 == 0) {
+            memcpy(out_state, buf580, 4);
+            return GRIDD_OK;
+        }
+    }
     uint8_t buf[0x14];
     memset(buf, 0, sizeof(buf));
     uint32_t st = rm_ctrl(client, client->gpus[gpu_idx].h_subdevice,

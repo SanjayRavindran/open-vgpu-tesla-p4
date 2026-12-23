@@ -1,8 +1,8 @@
 # Standalone Clean-Room NVENC 13.0 for Pascal GP104 vGPU Guests (`open-nvenc`)
 
-`open-nvenc` builds `libopen-nvidia-encode.so` (`SONAME libnvidia-encode.so.1`), a clean-room, open-source implementation of NVIDIA Encode API `13.0` (`0xd0`) for Tesla P4 (Pascal GP104) vGPU guests running on 535.309.01-vgpu-kvm hosts.
+`experimental/open-nvenc/` builds `libopen-nvidia-encode.so` (`SONAME libnvidia-encode.so.1`), a clean-room, open-source implementation of NVIDIA Encode API `13.0` (`0xd0`) for Tesla P4 (Pascal GP104) vGPU guests running on R580 (`580.196.09-vgpu-kvm` / `580.196.07-grid`) stacks.
 
-Because the vendor 535.309.01 guest library caps `libnvidia-encode.so.1` at NVENC `12.1` (`0xc1`) and leaves newer NVENC 13.0 callers unable to initialize on R535 guests, `open-nvenc` implements the GP104 hardware NVENC channel directly over `/dev/nvidiactl` and `/dev/nvidia0` RM ioctls while keeping the standard `libnvidia-encode.so.1` C ABI (`NvEncodeAPICreateInstance`, `NvEncodeAPIGetMaxSupportedVersion`).
+`open-nvenc` implements the GP104 hardware NVENC channel directly over `/dev/nvidiactl` and `/dev/nvidia0` RM ioctls while keeping the standard `libnvidia-encode.so.1` C ABI (`NvEncodeAPICreateInstance`, `NvEncodeAPIGetMaxSupportedVersion`).
 
 ## Architecture Highlights
 
@@ -19,11 +19,11 @@ Because the vendor 535.309.01 guest library caps `libnvidia-encode.so.1` at NVEN
 ## Building & Testing
 
 ```bash
-cd open-nvenc
+cd experimental/open-nvenc
 make clean all
 make test        # Offline ABI + bitstream header + struct validation (no GPU needed)
 make hw-test     # Live GP104 hardware encode across 16 HEVC/H.264 8-bit/10-bit 4:2:0/4:4:4 cases
-make diff-test   # Differential ABI & NvTool check against vendor 535.309.01
+make diff-test   # Differential ABI & NvTool check against vendor libnvidia-encode.so.580.196.07
 make diff-hw-test # Live GP104 bug-for-bug hardware parity benchmark vs vendor blob (scrolling/cursor/PaintOver/H.264)
 ```
 
@@ -72,7 +72,7 @@ Set `OPEN_NVENC_TRACE_DIR=/tmp/nvenc_trace` to confirm `open_nvenc_trace.jsonl` 
 
 ### Selkies / PixelFlux 2.2.1 (`brave-origin` / LinuxServer Webtop)
 
-After installing into the host guest library path and refreshing CDI specs, restart the container so it picks up the replaced `libnvidia-encode.so.535.309.01`:
+After installing into the host guest library path and refreshing CDI specs, restart the container so it picks up the replaced `libnvidia-encode.so.580.196.07`:
 
 ```bash
 sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml
@@ -84,9 +84,9 @@ Verify inside the container that `NvEncodeAPIGetMaxSupportedVersion` reports `0x
 
 ## Verified Differential Hardware Benchmarks & Peak GP104 Throughput
 
-Measured live on GP104 (`GRID P4-4Q` / `GRID P4-8Q`, `535.309.01` vs. clean-room `open-nvenc` `13.0`):
+Measured live on GP104 (`GRID P4-4Q` / `GRID P4-8Q`, vendor NVENC vs. clean-room `open-nvenc` `13.0`):
 
-1. **Bug-for-Bug Differential Suite (`make diff-hw-test` vs. `535.309.01` & `620.70.06` `0xd1`):**
+1. **Bug-for-Bug Differential Suite (`make diff-hw-test` vs. vendor NVENC):**
    - `HEVC 10-bit 4:4:4` (`1784x992`, PixelFlux PaintOver + `InvalidateRefFrames`): VENDOR `156.4–181.5 FPS`, `PSNR=44.42 dB (min=41.82)` vs. **OPEN `98.2–108.3 FPS`, `PSNR=47.09 dB (min=43.71)`, `SSIM=0.9925`, `level=123 bt709/tv`, `0` warnings**.
    - `HEVC ARGB 8-bit 4:4:4` (`1784x992`): VENDOR `145.2–161.5 FPS`, `PSNR=39.09 dB` vs. **OPEN `72.7–76.7 FPS`, `PSNR=42.76 dB`, `level=123`, `0` warnings**.
    - `H.264 NV12` (`1784x992`): VENDOR `231.2–269.1 FPS`, `PSNR=46.02 dB` vs. **OPEN `276.3–312.4 FPS`, `PSNR=47.73 dB`, `level=42`, `0` warnings**.

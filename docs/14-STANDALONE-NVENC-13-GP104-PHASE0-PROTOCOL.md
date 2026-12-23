@@ -1,9 +1,9 @@
 # Hardware Protocol Specification: GP104 Standalone NVENC (`NVC2B7`) & NVENC `13.0` (`0xd0`) ABI
 
 - **Target Hardware:** NVIDIA Tesla P4 (`GP104GL`, vGPU profile `nvidia-65` / `GRID P4-4Q`)
-- **Host/Guest Driver Reference:** `535.309.01` (`libnvidia-encode.so.535.309.01` + `libnvcuvid.so.535.309.01`)
+- **Driver Stack:** R580 (`580.196.07` guest / `580.196.09` host) — `experimental/open-nvenc/` implements standalone NVENC `13.0` (`0xd0`) / `NVC2B7` (`0xc2b7`)
 - **Capture VM:** `zero@192.168.1.15` (VM `1001`)
-- **Decoder Tool:** [`open-nvenc/tools/decode_nvenc_trace.py`](../open-nvenc/tools/decode_nvenc_trace.py)
+- **Decoder Tool:** [`experimental/open-nvenc/tools/decode_nvenc_trace.py`](../experimental/open-nvenc/tools/decode_nvenc_trace.py)
 - **Compact Evidence:** [`evidence/nvenc-gp104-phase0/phase0_summary.json`](../evidence/nvenc-gp104-phase0/phase0_summary.json) (`374 KB`)
 
 ---
@@ -226,9 +226,9 @@ Total descriptor allocation is `0xe000` bytes; `case_A` sets 72 non-zero 32-bit 
 
 ## 6. Implemented NVENC `13.0` (`0xd0`) ABI & Engine Architecture
 
-[`open-nvenc/`](../open-nvenc/Makefile) implements this hardware protocol end-to-end as `libopen-nvidia-encode.so` (`SONAME libnvidia-encode.so.1`) with zero external dependencies beyond `libc.so.6`:
+[`experimental/open-nvenc/`](../experimental/open-nvenc/Makefile) implements this hardware protocol end-to-end as `libopen-nvidia-encode.so` (`SONAME libnvidia-encode.so.1`) with zero external dependencies beyond `libc.so.6`:
 
-- **NVENC `13.0` (`0xd0`) Surface & Struct Compatibility ([`open_nvenc.h`](../open-nvenc/open_nvenc.h), [`open_nvenc.c`](../open-nvenc/open_nvenc.c)):** Exposes `0xd0` (`13.0`) while remaining backwards-compatible with NVENC `12.x` callers, exports all `10/10` ELF symbols, `43/43` `NV_ENCODE_API_FUNCTION_LIST` slots, `45/45` `NvTool` API names, `NV_ENC_CAPS[0..54]` + `>=55 -> NV_ENC_ERR_INVALID_PARAM`, aligned `NV_ENC_CONFIG_H264` (`+0x48` VUI, `+0xc0` chroma), and pinned CUDA host staging (`cuMemHostAlloc`/`cuMemFreeHost`).
-- **Direct GP104 `NVC2B7` / `NVC06F` / `NVC0B5` Channel & Cached BL16 Swizzle ([`open_nvenc_hw.c`](../open-nvenc/open_nvenc_hw.c)):** Allocates `NVC2B7_VIDEO_ENCODER` (`0xc2b7`) and `NVC06F` (`0xc06f`) over `/dev/nvidiactl` + `/dev/nvidia0` RM ioctls, pads/swizzles planar (`NV12`, `P010`, `IYUV`, `YV12`, `YUV444`, `YUV444_10BIT`) and RGB (`ARGB`/`ABGR`, `ARGB10`/`ABGR10`) inputs through cached 64B-aligned `stage_buf` Pascal `16Bx2` GOB routines (`bl16_store_gob_row64`), and enforces macroblock-aligned `dims_m1` (`w16 - 1`) for non-16-aligned dimensions (`1784x992`).
-- **Spec-Compliant Bitstream Framing ([`open_nvenc_hevc_hdr.c`](../open-nvenc/open_nvenc_hevc_hdr.c), [`open_nvenc_h264_hdr.c`](../open-nvenc/open_nvenc_h264_hdr.c)):** Generates framerate-aware H.265 `VPS`/`SPS`/`PPS`/`SEI` (`level=123` for `1784x992@60fps`, `general_tier_flag`) and H.264 `SPS`/`PPS`/`SEI` (`level=42` for `1784x992@60fps`) with BT.709 / BT.601 VUI parameters concatenated ahead of the Falcon hardware slice (`+0x100`).
-- **Usage, Verification & Benchmarks:** See [`docs/15-STANDALONE-NVENC-13-GP104-USAGE.md`](./15-STANDALONE-NVENC-13-GP104-USAGE.md) and [`open-nvenc/test_nvenc_diff_hw.c`](../open-nvenc/test_nvenc_diff_hw.c).
+- **NVENC `13.0` (`0xd0`) Surface & Struct Compatibility ([`open_nvenc.h`](../experimental/open-nvenc/open_nvenc.h), [`open_nvenc.c`](../experimental/open-nvenc/open_nvenc.c)):** Exposes `0xd0` (`13.0`) while remaining backwards-compatible with NVENC `12.x` callers, exports all `10/10` ELF symbols, `43/43` `NV_ENCODE_API_FUNCTION_LIST` slots, `45/45` `NvTool` API names, `NV_ENC_CAPS[0..54]` + `>=55 -> NV_ENC_ERR_INVALID_PARAM`, aligned `NV_ENC_CONFIG_H264` (`+0x48` VUI, `+0xc0` chroma), and pinned CUDA host staging (`cuMemHostAlloc`/`cuMemFreeHost`).
+- **Direct GP104 `NVC2B7` / `NVC06F` / `NVC0B5` Channel & Cached BL16 Swizzle ([`open_nvenc_hw.c`](../experimental/open-nvenc/open_nvenc_hw.c)):** Allocates `NVC2B7_VIDEO_ENCODER` (`0xc2b7`) and `NVC06F` (`0xc06f`) over `/dev/nvidiactl` + `/dev/nvidia0` RM ioctls, pads/swizzles planar (`NV12`, `P010`, `IYUV`, `YV12`, `YUV444`, `YUV444_10BIT`) and RGB (`ARGB`/`ABGR`, `ARGB10`/`ABGR10`) inputs through cached 64B-aligned `stage_buf` Pascal `16Bx2` GOB routines (`bl16_store_gob_row64`), and enforces macroblock-aligned `dims_m1` (`w16 - 1`) for non-16-aligned dimensions (`1784x992`).
+- **Spec-Compliant Bitstream Framing ([`open_nvenc_hevc_hdr.c`](../experimental/open-nvenc/open_nvenc_hevc_hdr.c), [`open_nvenc_h264_hdr.c`](../experimental/open-nvenc/open_nvenc_h264_hdr.c)):** Generates framerate-aware H.265 `VPS`/`SPS`/`PPS`/`SEI` (`level=123` for `1784x992@60fps`, `general_tier_flag`) and H.264 `SPS`/`PPS`/`SEI` (`level=42` for `1784x992@60fps`) with BT.709 / BT.601 VUI parameters concatenated ahead of the Falcon hardware slice (`+0x100`).
+- **Usage, Verification & Benchmarks:** See [`docs/15-STANDALONE-NVENC-13-GP104-USAGE.md`](./15-STANDALONE-NVENC-13-GP104-USAGE.md) and [`experimental/open-nvenc/test_nvenc_diff_hw.c`](../experimental/open-nvenc/test_nvenc_diff_hw.c).

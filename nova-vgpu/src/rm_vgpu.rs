@@ -4,7 +4,7 @@
 use crate::config::{SupportedVgpuEntry, VgpuProfile};
 use crate::{VgpuError, VgpuResult};
 
-/// RM class IDs observed in `nvidia-vgpud` and `libnvidia-vgpu.so.535.309.01`.
+/// RM class IDs observed in `nvidia-vgpud` and `libnvidia-vgpu.so.580.196.09`.
 pub const NV_RM_CLASS_SUBDEVICE: u32 = 0x2080;
 pub const NV_RM_CLASS_VGPU_CONFIG: u32 = 0xa081;
 pub const NV_RM_CLASS_HOST_VGPU_DEVICE: u32 = 0xa082;

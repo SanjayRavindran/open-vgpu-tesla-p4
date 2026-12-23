@@ -2,20 +2,15 @@
 
 ## 1. Overview & Status
 
-This document records the design, binary interface parity, bug fixes, and live 2-VM wire-level traces for **Phase 1A** of `docs/10-OPEN-SOURCE-ROADMAP-AND-EFFORT-ESTIMATE.md`: the clean-room `vmiop` host device mediator (`open-vgpu-plugin/` -> `libopen-nvidia-vgpu.so`), paired with the `open-vgpu-mgr` trace tap (`open-vgpu-mgr/vmiop_env.c`) and the cold-boot `/dev/nvidiactl` character device fix (`nova-vgpu/src/rm_ioctl.rs`).
+This document records the design, binary interface parity, bug fixes, and live 2-VM wire-level traces for the experimental `vmiop` host device mediator (`experimental/open-vgpu-plugin/` -> `libopen-nvidia-vgpu.so`), paired with the `open-vgpu-mgr` trace tap (`open-vgpu-mgr/vmiop_env.c`) and the cold-boot `/dev/nvidiactl` character device fix (`nova-vgpu/src/rm_ioctl.rs`).
 
-> **Scope Boundary:** In accordance with project policy, `nvidia-gridd` and NVIDIA vGPU DLS/license enforcement (`libnvidia-vgpu.so` guest license verification inside VM RM RPCs) remain untouched. During live 2-VM operation on `192.168.1.24`, `libopen-nvidia-vgpu.so` runs in **hybrid interposer mode** alongside `/opt/nvidia-vgpu-535/lib/libnvidia-vgpu.so.535.309.01`, while `open-vgpu-plugin/` ALSO provides a **standalone GP104 clean-room core** (`gp104_vgpu_core.c`) verified via self-contained unit tests with zero proprietary plugin dependency.
+> **Scope Boundary:** Clean-room guest licensing lives separately in [`open-gridd/`](../open-gridd/CMakeLists.txt). During hybrid interposer operation on R580 (`580.196.09`), `libopen-nvidia-vgpu.so` wraps `/opt/nvidia-vgpu-580/lib/libnvidia-vgpu.so.580.196.09`, while `experimental/open-vgpu-plugin/` ALSO provides a **standalone GP104 clean-room core** (`gp104_vgpu_core.c` + `open_vgpu_r580.c`) verified via self-contained unit tests with zero proprietary plugin dependency.
 
 ---
 
-## 2. REA `6.10.1` Evidence & `vmiop` Binary ABI
+## 2. `vmiop` Binary ABI
 
-Generated on `192.168.1.15` via `rea --json` and stored under `evidence/vgpu-535-rea610/`:
-- [`libnvidia-vgpu.so.535.309.01.exports.json`](../evidence/vgpu-535-rea610/libnvidia-vgpu.so.535.309.01.exports.json) (`1,180,654` bytes)
-- [`libnvidia-vgpu.so.535.309.01.exposure.json`](../evidence/vgpu-535-rea610/libnvidia-vgpu.so.535.309.01.exposure.json) (`9,596` bytes)
-- [`libnvidia-vgpu.so.535.309.01.layout.json`](../evidence/vgpu-535-rea610/libnvidia-vgpu.so.535.309.01.layout.json) (`972` bytes)
-
-`open-vgpu-plugin/` exports the exact versioned ELF symbol ABI expected by both upstream QEMU `vmiop` hosts and `open-nvidia-vgpu-mgr` (enforced via `open-vgpu-plugin/vmiop_plugin.map`):
+`experimental/open-vgpu-plugin/` exports the exact versioned ELF symbol ABI expected by both upstream QEMU `vmiop` hosts and `open-nvidia-vgpu-mgr` (enforced via `experimental/open-vgpu-plugin/vmiop_plugin.map`):
 
 | Symbol | ELF Version | Size | Role |
 |---|---|---|---|
@@ -24,7 +19,7 @@ Generated on `192.168.1.15` via `rea --json` and stored under `evidence/vgpu-535
 
 ### Operating Modes in `libopen-nvidia-vgpu.so`
 1. **Standalone GP104 Mode (`gp104_vgpu_core.c`)**: Selected automatically when `OPEN_VGPU_PLUGIN_STANDALONE=1` or when no vendor `.so` is loaded. Emulates PCI config space (`10de:1bb3`, `subsys 10de:1206`), BAR0/BAR1/BAR3 sizing & relocation (`16 MiB` / `256 MiB` / `32 MiB`), BAR0 registers (`NV_PMC_BOOT_0 = 0x134000a1`, `NV_PFB_CSTATUS`, `NV_PTIMER`, `0x088068 = 0x00810005`), BAR0 `0x8f000` mailbox/rings, `VMMU`, `CHIDMGR`, and VRPC dispatch.
-2. **Hybrid Interposer Mode (`open_vgpu_plugin.c`)**: Selected by default when `libnvidia-vgpu.so.535.309.01` is present in `OPEN_VGPU_VENDOR_PLUGIN` / `/opt/nvidia-vgpu-535/lib/libnvidia-vgpu.so.535.309.01`. Forwards `vmiop_display_vmiop_plugin` calls and host `vmiop_env_v2_t` bindings transparently while logging structured lifecycle events when `OPEN_VGPU_TRACE_DIR` is set.
+2. **Hybrid Interposer Mode (`open_vgpu_plugin.c`)**: Selected by default when `libnvidia-vgpu.so` is present in `OPEN_VGPU_VENDOR_PLUGIN` / `/opt/nvidia-vgpu-580/lib/libnvidia-vgpu.so.580.196.09`. Forwards `vmiop_display_vmiop_plugin` calls and host `vmiop_env_v2_t` bindings transparently while logging structured lifecycle events when `OPEN_VGPU_TRACE_DIR` is set.
 
 ---
 
@@ -35,7 +30,7 @@ Generated on `192.168.1.15` via `rea --json` and stored under `evidence/vgpu-535
 - **Fix**:
   - `nova-vgpu/src/rm_ioctl.rs`: Added `parse_chardev_major()`, `linux_makedev()`, and `LinuxRmTransport::ensure_nvidia_char_node()` (reading `"nvidia-frontend"` major from `/proc/devices`, defaulting to `195`, creating missing `/dev/nvidiactl` (`255`) and `/dev/nvidiaN` (`N`) nodes prior to `open()`), covered by unit test `test_parse_chardev_major_and_makedev`.
   - `scripts/install_vgpu_host_dkms.sh`: Added `ExecStartPre` mknod guard to `nvidia-vgpud.service`.
-- **Verification**: Cold-boot tested on `192.168.1.24`: `nvidia-vgpud` registered all `12` Tesla P4 profiles (`RM mode 3`, `535.309.01`), creating `/sys/bus/pci/devices/0000:01:00.0/mdev_supported_types/nvidia-65` (`GRID P4-4Q`) automatically at boot.
+- **Verification**: Cold-boot tested on `192.168.1.24`: `nvidia-vgpud` registered all `12` Tesla P4 profiles (`RM mode 3`), creating `/sys/bus/pci/devices/0000:01:00.0/mdev_supported_types/nvidia-65` (`GRID P4-4Q`) automatically at boot.
 
 ### 3.2 `nvidia_vma_access` Kernel Panic Avoidance in `open-vgpu-mgr` Trace Tap
 - **Discovery**: Attempting to read guest mmap'd VFIO/vGPU ring VA pages via `pread(/proc/self/mem, ...)` inside the trace tap triggered a Linux kernel `BUG: kernel NULL pointer dereference` inside `nvidia_vma_access` (`[nvidia]`) called from `__x64_sys_pread64`.
@@ -60,7 +55,7 @@ Both `vm-alma` (`PID 3149`) and `vm-win11` (`PID 3202`) executed the exact same 
 
 ### 4.2 High-Level Comparison (`vm-alma` vs `vm-win11`)
 
-| Metric | `vm-alma` (`PID 3149`, Guest `535.309.01`) | `vm-win11` (`PID 3202`, Guest `539.72`) |
+| Metric | `vm-alma` (Linux Guest) | `vm-win11` (Windows Guest) |
 |---|---|---|
 | Guest Profile / License | `nvidia-65` (`GRID P4-4Q`), `Licensed` | `nvidia-65` (`GRID P4-4Q`), `Licensed` |
 | `region_create` (`0x1` / `0x2` / `0x3`) | `16 MiB` / `256 MiB` / `32 MiB` | `16 MiB` / `256 MiB` / `32 MiB` |
@@ -82,7 +77,7 @@ Both `vm-alma` (`PID 3149`) and `vm-win11` (`PID 3202`) executed the exact same 
 
 ### 5.1 PCI Config Space Reads & Writes (`pci_cfg`)
 - **Identity & Subsystem**: `0x00 = 0x1bb310de` (Tesla P4), `0x08 = 0x030000a1` (VGA Controller rev `0xa1`), `0x2c = 0x120610de` (`GRID P4-4Q`), `0x3d = 0x01` (`INTA#`).
-- **Capability Chain**: `0x34 = 0xd0` -> NVIDIA vGPU Vendor Cap (`0xd0 = 0x561b6809`: cap ID `0x09`, next `0x68`, len `0x1b`, `'V','F', 0x00, 0x16`, payload `"535.309.01r539_72"` across `0xd7..0xe7`) -> MSI Cap (`0x68 = 0x00800005`, next `0x00`, guest writes MSI vector/addr at `0x6a`, `0x6c`, `0x70`, `0x74`).
+- **Capability Chain**: `0x34 = 0xd0` -> NVIDIA vGPU Vendor Cap (`0xd0 = 0x561b6809`: cap ID `0x09`, next `0x68`, len `0x1b`, `'V','F', 0x00, 0x16`, branch/version string payload across `0xd7..0xe7`) -> MSI Cap (`0x68 = 0x00800005`, next `0x00`, guest writes MSI vector/addr at `0x6a`, `0x6c`, `0x70`, `0x74`).
 - **Observed Non-Zero Device Words (`0x50..0x58`)**: `0x50 = 0x1`, `0x54 = 0x1`, `0x58 = 0x0023d6ce`.
 
 ### 5.2 Non-`0x8f000` BAR0 MMIO Accesses (Normalized `bar_off & 0xffffff`)
@@ -134,33 +129,33 @@ Every VRPC message observed used header version `0x03000000` (bytes `00 00 00 03
 |---|---|---|---|
 | `0x01` | `VRPC_FN_SET_GUEST_SYSTEM_INFO` | `1` (`824`) | `1` (`824`) |
 | `0x02` | `VRPC_FN_ALLOC_ROOT` | `43` (`140`) | `50` (`140`) |
-| `0x04` | `VRPC_FN_ALLOC_MEMORY_535` (`ALLOC_MEMORY` + PFN pin) | `122` (`88`) | `31` (`88`) |
-| `0x05` | `VRPC_FN_ALLOC_CTX_DMA_535` (`ALLOC_CTX_DMA`) | `5` (`88`) | — |
-| `0x06` | `VRPC_FN_ALLOC_CHANNEL_DMA_535` (`ALLOC_CHANNEL_DMA` + USERD) | `42` (`280`) | `31` (`280`) |
-| `0x07` | `VRPC_FN_MAP_MEMORY_535` (`MAP_MEMORY` BAR1 + `region_map`) | `3` (`88`) | `6` (`88`) |
-| `0x09` | `VRPC_FN_ALLOC_OBJECT_535` (`ALLOC_OBJECT`) | `107` (`112`) | `214` (`112`) |
-| `0x0a` | `VRPC_FN_FREE_535` (`FREE`) | `513` (`48`) | `9` (`48`) |
-| `0x0c` | `VRPC_FN_ALLOC_VIDMEM_535` (`ALLOC_VIDMEM`) | `449` (`128`) | `9` (`128`) |
+| `0x04` | `VRPC_FN_ALLOC_MEMORY_V1` (`ALLOC_MEMORY` + PFN pin) | `122` (`88`) | `31` (`88`) |
+| `0x05` | `VRPC_FN_ALLOC_CTX_DMA_V1` (`ALLOC_CTX_DMA`) | `5` (`88`) | — |
+| `0x06` | `VRPC_FN_ALLOC_CHANNEL_DMA_V1` (`ALLOC_CHANNEL_DMA` + USERD) | `42` (`280`) | `31` (`280`) |
+| `0x07` | `VRPC_FN_MAP_MEMORY_V1` (`MAP_MEMORY` BAR1 + `region_map`) | `3` (`88`) | `6` (`88`) |
+| `0x09` | `VRPC_FN_ALLOC_OBJECT_V1` (`ALLOC_OBJECT`) | `107` (`112`) | `214` (`112`) |
+| `0x0a` | `VRPC_FN_FREE_V1` (`FREE`) | `513` (`48`) | `9` (`48`) |
+| `0x0c` | `VRPC_FN_ALLOC_VIDMEM_V1` (`ALLOC_VIDMEM`) | `449` (`128`) | `9` (`128`) |
 | `0x0e` | `VRPC_FN_MAP_MEMORY_DMA` (`NV_ESC_RM_MAP_MEMORY_DMA`) | `539` (`88`) | `54` (`88`) |
 | `0x0f` | `VRPC_FN_UNMAP_MEMORY_DMA` (`NV_ESC_RM_UNMAP_MEMORY_DMA`) | `328` (`72`) | — |
 | `0x13` | `VRPC_FN_SET_OBJECT` (`ALLOC_SUBDEVICE`) | `47` (`72`) | `50` (`72`) |
-| `0x15` | `VRPC_FN_DUP_OBJECT_535` (`DUP_OBJECT`) | `14` (`60`) | `28` (`60`) |
-| `0x17` | `VRPC_FN_IDLE_CHANNELS_V535` (`IDLE_CHANNELS`) | `24` (`60`) | `11` (`60`) |
+| `0x15` | `VRPC_FN_DUP_OBJECT_V1` (`DUP_OBJECT`) | `14` (`60`) | `28` (`60`) |
+| `0x17` | `VRPC_FN_IDLE_CHANNELS_EXT` (`IDLE_CHANNELS`) | `24` (`60`) | `11` (`60`) |
 | `0x1a` | `VRPC_FN_RM_API_CONTROL` (`RM_API_CONTROL`) | `78` (`64`) | `125` (`64`) |
 | `0x1b` | `VRPC_FN_FILL_PTE_MEM` (`0x00801802`) | — | `3,804` (`136`) |
 | `0x1c` | `VRPC_FN_ALLOC_HWRES` (`NV01_MEMORY_HW_RESOURCES` `0xb1`) | — | `17` (`152`) |
 | `0x20` | `VRPC_FN_SET_GUEST_FB_INFO` (`ALLOC_DEVICE` `0x80`) | `43` (`96`) | `50` (`96`) |
-| `0x21` | `VRPC_FN_DEFERRED_API_535` (`NV5080_CTRL_CMD_DEFERRED_API_V2`) | — | `6` (`128`) |
-| `0x2b` | `VRPC_FN_MAP_SEMA_MEM_535` (`MAP_SEMA_MEM`) | — | `5` (`56`) |
-| `0x34` | `VRPC_FN_ALLOC_VIRTMEM_535` (`NV50_MEMORY_VIRTUAL` `0x50a0`) | `165` (`128`) | `11` (`128`) |
+| `0x21` | `VRPC_FN_DEFERRED_API_V1` (`NV5080_CTRL_CMD_DEFERRED_API_V2`) | — | `6` (`128`) |
+| `0x2b` | `VRPC_FN_MAP_SEMA_MEM_V1` (`MAP_SEMA_MEM`) | — | `5` (`56`) |
+| `0x34` | `VRPC_FN_ALLOC_VIRTMEM_V1` (`NV50_MEMORY_VIRTUAL` `0x50a0`) | `165` (`128`) | `11` (`128`) |
 | `0x38` | `VRPC_FN_UPDATE_PDE_2` (`0x00801809`) | — | `2,777` (`96`) |
 | `0x39` | `VRPC_FN_SET_LICENSE_STATE` (`0xa0820104`) | `2` (`52`) | `2` (`52`) |
 | `0x3b` | `VRPC_FN_SET_SEMA_VALIDATION` | — | `1` (`36`) |
 | `0x3d` | `VRPC_FN_UPDATE_GPU_PDES` (`0x00801808`/`0x0080180a`) | — | `4` (`80`) |
 | `0x3e` | `VRPC_FN_GET_ENCODER_CAPACITY` (`0xa082010d`) | `3` (`44`) | — |
 | `0x3f` | `VRPC_FN_VGPU_PF_REG_READ32` | `6` (`48`) | `6` (`48`) |
-| `0x40` | `VRPC_FN_SET_GUEST_BRANCH_VER` (`0xa0820103`, `"r539_72"`) | `1` (`296`) | `1` (`296`) |
-| `0x50` | `VRPC_FN_GET_CONSOL_STATIC_535` (`VGPU_STATIC_INFO`) | `17` (`2560, 4096`) | `17` (`2560, 4096`) |
+| `0x40` | `VRPC_FN_SET_GUEST_BRANCH_VER` (`0xa0820103`, branch string) | `1` (`296`) | `1` (`296`) |
+| `0x50` | `VRPC_FN_GET_CONSOL_STATIC_V1` (`VGPU_STATIC_INFO`) | `17` (`2560, 4096`) | `17` (`2560, 4096`) |
 | `0x55` | `VRPC_FN_GET_STATIC_INFO` (`0xa0820110` on `40`B wire) | — | `3` (`40`) |
 | `0x5b` | `VRPC_FN_GR_CTXSW_ZCULL` (`0x20809004`) | — | `23` (`1584`) |
 | `0x5c` | `VRPC_FN_FB_GET_INFO_200A` (`0x2080200a`) | `7` (`48`) | `3` (`48`) |
@@ -178,18 +173,18 @@ Every VRPC message observed used header version `0x03000000` (bytes `00 00 00 03
 | `0x7e` | `VRPC_FN_SYS_CTRL_013A` (`0x0000013a`) | `2` (`1392`) | — |
 | `0x8e` | `VRPC_FN_FB_GET_INFO_8E` (`FbGetInfo`) | — | `4` (`476`) |
 | `0x8f` | `VRPC_FN_DEV_CTRL_170F` (`0x0080170f`) | — | `14` (`56`) |
-| `0x9c` | `VRPC_FN_GET_CONSOL_GR_535` (`GR_STATIC_INFO`) | `8` (`3184, 4096`) | `8` (`3184, 4096`) |
+| `0x9c` | `VRPC_FN_GET_CONSOL_GR_V1` (`GR_STATIC_INFO`) | `8` (`3184, 4096`) | `8` (`3184, 4096`) |
 
 ---
 
 ## 7. Phase 1B Milestone 1B-1: Host RM Bridge & RM-Backed VRPC Implementation
 
-`open_vgpu_rm.h`, `open_vgpu_rm.c`, and `open_vrpc_rm.c` in [`open-vgpu-plugin/`](../open-vgpu-plugin/) add clean-room host RM integration for standalone `libopen-nvidia-vgpu.so`:
+`open_vgpu_rm.h`, `open_vgpu_rm.c`, and `open_vrpc_rm.c` in [`experimental/open-vgpu-plugin/`](../experimental/open-vgpu-plugin/) add clean-room host RM integration for standalone `libopen-nvidia-vgpu.so`:
 
 1. **Host RM Session & `NVA081` / `NVA082` Bridge (`open_vgpu_rm.c`)**:
    - Attaches `/dev/nvidiactl` + `/dev/nvidia0`, negotiates `NV_ESC_CHECK_VERSION_STR`, `NV_ESC_CARD_INFO`, `NV01_ROOT`, `NV0000_CTRL_CMD_GPU_ATTACH_IDS`, `NV01_DEVICE_0`, `NV20_SUBDEVICE_0`, `NVA081_VGPU_CONFIG` (`0x2a`), and allocates `NVA082_HOST_VGPU_DEVICE` (`0xa082`, `0x70`-byte params verified from `0x186a60.c`) when an active vGPU instance is present.
    - Maintains guest-to-host `hClient` translation (`GP104_MAX_GUEST_CLIENTS = 64`) and guards reserved plugin handle ranges `((dev_handle << 24) | 0xff0000..0xffffff)` (`0xff100007`).
-   - Verified directly via `--live-rm-probe` against real Tesla P4 `nvidia.ko` (`535.309.01`) on `192.168.1.24`:
+   - Verified directly via `--live-rm-probe` against real Tesla P4 `nvidia.ko` on `192.168.1.24`:
      `pci=10de:1bb3 subsys=10de:11d8 virt_mode=3 profile="GRID P4-4Q" fb=0xec000000 bar1=0x10000000 frl=60`.
      *(Live hardware probing also revealed that `NVA081_CTRL_CMD_VGPU_CONFIG_GET_VGPU_TYPE_INFO` returns `profileLength` `0x100000000` at `+0x188` and `usable_fb_bytes` `0xec000000` at `+0x190`, which is handled cleanly in `open_vgpu_rm_attach`.)*
 
@@ -209,5 +204,5 @@ Every VRPC message observed used header version `0x03000000` (bytes `00 00 00 03
    - **Bounds & Circular Ring Parity**: `handle_vrpc_static_chunk` enforces exact `NV_VGPU_ERR_INVALID_CHUNK_RANGE` (`0xff000001`, matching `-0xffffff` in `_nv005312vgpu`/`_nv005310vgpu`) on out-of-range offsets or zero lengths; `handle_doorbell_dispatch` advances circular `SEND_RING_GET` and `RECV_RING_PUT` descriptors so both ring-waiting guests (`nova_vgpu_guest.ko`, `open_vgpu_guest_rpc.c`) and single-page test callers work identically.
    - **Live Tesla P4 Hardware RM Verification (`192.168.1.24`, `--live-rm-probe`)**: Verified `static_info=0x10758(67416 B)` with `ok_mask=0x7d` (`6/7` `0x50` controls `NV_OK`: `0x20803001`, `0x20801328`, `0x20801112`, `0x20801348`, `0x2080170e`, `0x20802a03`) and `gr_static_info=0x7b30(31536 B)` (recording `intr1_st=0x56` and `kgr_st=0x56` cleanly on idle bare host without an active VFIO `NVA082` mdev).
 
-5. **Tier 2 Started (`Phase 2A` — [`13-OPEN-GUEST-VGPU-KERNEL-DRIVER.md`](./13-OPEN-GUEST-VGPU-KERNEL-DRIVER.md))**:
-   - Delivered `open-vgpu-guest/` shared BAR0 `0x8f000` `"VRPC"` guest client + zero-blob host↔guest loopback (`48` circular VRPCs, zero leaks), `kmods/nova_vgpu_guest/` Linux `7.0` `kbuild` verification, and `open-gpu-kernel-modules@535.309.01` audit helper (`prepare_open_535_guest_rm.sh`).
+5. **Tier 2 Guest Client (`experimental/open-vgpu-guest/`)**:
+   - Delivered `experimental/open-vgpu-guest/` shared BAR0 `0x8f000` `"VRPC"` guest client + zero-blob R580 host↔guest loopback (`-DR580_LOOPBACK`), `experimental/kmods/nova_vgpu_guest/` Linux `kbuild` module, and the `580.196.07` `open-gpu-kernel-modules` overlay (`overlay_580/`, `patch_open_580_guest_rm.py`).

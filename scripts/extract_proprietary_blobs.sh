@@ -2,10 +2,10 @@
 # SPDX-License-Identifier: GPL-2.0-only
 #
 # Clean-room extractor for proprietary NVIDIA R580 binaries supplied locally by the user:
-#   1) Host 580.196.09-vgpu-kvm: host kernel archive & libnvidia-vgpu.so + vgpuConfig.xml
-#   2) Guest 580.196.07-grid: Linux guest tree with optional nv-pci.c Tesla P4 patch prep
-#   3) Guest 582.99-grid (Windows): extracts Display.Driver/nvxdapix.dll (uses 7z) for gridd-unlock-patcher
-#   4) Optional legacy 535.309.01-vgpu-kvm: extracts BLOB_MANIFEST.json Falcon binaries into firmware-blobs/gp104-vgpu-535/
+#   1) Host 580.196.09-vgpu-kvm: extracts host tree to blobs/host-580/ AND extracts
+#      8 SHA-256-verified GP104 Falcon firmware payloads to blobs/gp104-vgpu-580/
+#   2) Guest 580.196.07-grid: extracts Linux guest tree to blobs/guest-580/ with nv-pci.c patch prep
+#   3) Guest 582.99-grid (Windows): extracts Display.Driver (nvxdapix.dll + nvgridsw.inf) to blobs/win-582/
 #
 # This repository contains ZERO NVIDIA proprietary binaries. Run this script
 # locally with official NVIDIA GRID installers obtained under NVIDIA's license terms.
@@ -17,13 +17,12 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 HOST_580_RUN=""
 GUEST_580_RUN=""
 WIN_582_EXE=""
-HOST_535_RUN=""
 OUT_DIR="${REPO_ROOT}/blobs"
 WORK_DIR="/tmp/open-vgpu-tesla-p4-extract"
 
+EXPECTED_HOST_580_RUN_SHA256="2d9d50815817973cb2da359f40ff2e9e54f0c21851e6698f9c37e83c1df53d20"
 EXPECTED_GUEST_580_RUN_SHA256="f4dfeba077f48210a61a2eeec76912a3781419d92d542bbb71d81c15227865ad"
 EXPECTED_WIN_582_EXE_SHA256="ab38471bf001ee519499ec1e81a7ad4391e78477f477ccfd5688d5bba0afd168"
-EXPECTED_HOST_535_KERNEL_SHA256="8c753d0898c478c56e22958d35aa271d671b3eb58f45069369b1df19480433f0"
 
 usage() {
   cat <<EOF
@@ -31,9 +30,11 @@ Usage: extract_proprietary_blobs.sh [OPTIONS]
 
 Options:
   --host-run PATH       Path to NVIDIA-Linux-x86_64-580.196.09-vgpu-kvm.run
+                        Outputs: <out-dir>/host-580/ and <out-dir>/gp104-vgpu-580/ (8 Falcon .bin blobs)
   --guest-580-run PATH  Path to NVIDIA-Linux-x86_64-580.196.07-grid.run
+                        Outputs: <out-dir>/guest-580/ (with nv-pci.c 10de:1bb3 patch applied)
   --win-582-exe PATH    Path to 582.99_grid_win10_win11_server2022_server_2025_dch_64bit_international.exe
-  --host-535-run PATH   Optional 535.309.01-vgpu-kvm.run for legacy BLOB_MANIFEST.json Falcon extraction
+                        Outputs: <out-dir>/win-582/ (Display.Driver/nvxdapix.dll + nvgridsw.inf)
   --out-dir DIR         Output directory for git-ignored payloads (default: ${OUT_DIR})
   --work-dir DIR        Temporary extraction directory (default: ${WORK_DIR})
   -h, --help            Show this help message
@@ -51,7 +52,6 @@ while [[ $# -gt 0 ]]; do
     --host-run)      HOST_580_RUN="$2"; shift 2 ;;
     --guest-580-run) GUEST_580_RUN="$2"; shift 2 ;;
     --win-582-exe)   WIN_582_EXE="$2"; shift 2 ;;
-    --host-535-run)  HOST_535_RUN="$2"; shift 2 ;;
     --out-dir)       OUT_DIR="$2"; shift 2 ;;
     --work-dir)      WORK_DIR="$2"; shift 2 ;;
     -h|--help)       usage; exit 0 ;;
@@ -59,8 +59,8 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-if [[ -z "${HOST_580_RUN}" && -z "${GUEST_580_RUN}" && -z "${WIN_582_EXE}" && -z "${HOST_535_RUN}" ]]; then
-  echo "ERROR: Specify at least one of --host-run, --guest-580-run, --win-582-exe, or --host-535-run." >&2
+if [[ -z "${HOST_580_RUN}" && -z "${GUEST_580_RUN}" && -z "${WIN_582_EXE}" ]]; then
+  echo "ERROR: Specify at least one of --host-run, --guest-580-run, or --win-582-exe." >&2
   usage
   exit 2
 fi
@@ -69,11 +69,22 @@ mkdir -p "${OUT_DIR}" "${WORK_DIR}"
 
 if [[ -n "${HOST_580_RUN}" ]]; then
   [[ -f "${HOST_580_RUN}" ]] || { echo "ERROR: Missing --host-run: ${HOST_580_RUN}" >&2; exit 1; }
-  echo "[R580 Host] Extracting 580.196.09-vgpu-kvm ..."
+  echo "[R580 Host] Verifying & extracting 580.196.09-vgpu-kvm ..."
+  GOT_H580_SHA="$(sha256sum "${HOST_580_RUN}" | awk '{print $1}')"
+  if [[ "${GOT_H580_SHA}" != "${EXPECTED_HOST_580_RUN_SHA256}" ]]; then
+    echo "WARNING: 580.196.09-vgpu-kvm.run SHA-256 differs from reference: ${GOT_H580_SHA}" >&2
+  fi
   HOST_OUT="${OUT_DIR}/host-580"
   rm -rf "${HOST_OUT}"
   sh "${HOST_580_RUN}" --extract-only --target "${HOST_OUT}" >/dev/null
   echo "  -> Extracted host 580.196.09-vgpu-kvm tree into ${HOST_OUT}"
+  if [[ -f "${REPO_ROOT}/tools/extract_r580_gp104_falcon_manifest.py" && -f "${HOST_OUT}/kernel/nvidia/nv-kernel.o_binary" ]]; then
+    FALCON_OUT="${OUT_DIR}/gp104-vgpu-580"
+    rm -rf "${FALCON_OUT}"
+    python3 "${REPO_ROOT}/tools/extract_r580_gp104_falcon_manifest.py" \
+      --binary "${HOST_OUT}/kernel/nvidia/nv-kernel.o_binary" \
+      --extract-dir "${FALCON_OUT}"
+  fi
 fi
 
 if [[ -n "${GUEST_580_RUN}" ]]; then
@@ -105,23 +116,6 @@ if [[ -n "${WIN_582_EXE}" ]]; then
   mkdir -p "${WIN_582_OUT}"
   7z x -y -o"${WIN_582_OUT}" "${WIN_582_EXE}" >/dev/null
   echo "  -> Extracted Windows 582.99 Display.Driver (nvgridsw.inf + nvxdapix.dll) into ${WIN_582_OUT}"
-fi
-
-if [[ -n "${HOST_535_RUN}" ]]; then
-  [[ -f "${HOST_535_RUN}" ]] || { echo "ERROR: Missing --host-535-run: ${HOST_535_RUN}" >&2; exit 1; }
-  echo "[Legacy Baseline] Extracting 535.309.01 Falcon archive blobs ..."
-  H535_TMP="${WORK_DIR}/host-535"
-  rm -rf "${H535_TMP}"
-  sh "${HOST_535_RUN}" --extract-only --target "${H535_TMP}" >/dev/null
-  NV_KOBJ="${H535_TMP}/kernel/nvidia/nv-kernel.o_binary"
-  GOT_SHA="$(sha256sum "${NV_KOBJ}" | awk '{print $1}')"
-  if [[ "${GOT_SHA}" != "${EXPECTED_HOST_535_KERNEL_SHA256}" ]]; then
-    echo "ERROR: Host 535 nv-kernel.o_binary SHA-256 mismatch: ${GOT_SHA}" >&2
-    exit 1
-  fi
-  python3 "${REPO_ROOT}/tools/extract_vgpu_535_blobs.py" "${NV_KOBJ}" \
-    --manifest "${REPO_ROOT}/firmware-blobs/gp104-vgpu-535/BLOB_MANIFEST.json" \
-    --out-dir "${REPO_ROOT}/firmware-blobs/gp104-vgpu-535"
 fi
 
 echo "Done. Proprietary outputs stored strictly outside git tracking."

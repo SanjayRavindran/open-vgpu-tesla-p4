@@ -18,12 +18,12 @@ description: >-
   3. `open-nvidia-xid-logd` (`open-xid-logd/open_xid_logd.c`) -> daemonize/foreground + PID locking + `dlopen("libnvidia-ml.so.1")`, clean non-GSP Pascal exit `0`, Base64 76-char XID debugdump syslog reporter on GSP GPUs.
   4. `open-nvidia-vgpu-mgr` (`open-vgpu-mgr/open_vgpu_mgr.c`, `vmiop_env.c`, `rm_client.c`, `nv_vgpu_vfio_abi.h`) -> native R580 (`580.196.09`) KVM/VFIO `/dev/nvidia-vgpuctl` & `/dev/nvidia-vgpu%d` daemon (`NV_MAX_VGPU_TYPE_PER_GPU = 0x80`, `NV_VGPU_STRING_BUFFER_SIZE = 64`, `SET_VM_NAME = 0x98` B with `vmIdType = 1U`, `GET_SUPPORTED_VGPU_TYPES = 0x20c` B, `GET_VGPU_TYPE_INFO = 0x1538` B, `CREATE_DEVICE = 0x28` B, `GET_INSTANCES = 0x40c` B, `BAR_INFO_SET_DATA = 0x80` B with `isBar064bit`, `UPDATE_SYSFS_INFO` event, `BUILD_VERSION_V2 = 0x408` B), plus all `60` dynamic `vmiop*` exports + `vmiop_presentation`.
   5. `open-nvidia-smi` & `libopen-nvidia-ml.so` (`open-nvml-smi/open_nvml.c`, `open_nvidia_smi.c`) -> clean-room NVML (`libnvidia-ml.so.1`, `12.580.196.09`) and `nvidia-smi` CLI updated for R580 RM controls (`0x8`-byte `0x00800289`, `0x20c`-byte `0xa0810104`/`0xa0810105`, `0x1538`-byte `0xa0810103`).
-  6. `libopen-nvidia-vgpu.so` (`open-vgpu-plugin/`) -> `vmiop_display_vmiop_plugin@@VER_5_0` (`0xa8`B) + `vmiop_display_vmiop_env@@VER_2_0` (`0x38`B) standalone GP104 core + hybrid interposer (`OPEN_VGPU_PLUGIN_LIB`), defaulting `vlib` to `/opt/nvidia-vgpu-580/lib/libnvidia-vgpu.so.580.196.09`.
-  7. `open-vgpu-guest` & `nova_vgpu_guest.ko` (`open-vgpu-guest/`, `kmods/nova_vgpu_guest/`) -> clean-room guest BAR0 `0x8f000` VRPC client/loopback suite + open guest kernel module work.
-  8. `libopen-nvidia-encode.so` (`open-nvenc/`) -> standalone **NVENC `13.0` (`0xd0`)** clean-room `libnvidia-encode.so.1` replacement linking solely against `libc.so.6`, driving GP104 `NVC2B7` (`0xc2b7`) + `NVC06F` + `NVC0B5` H.264/HEVC 8-bit & 10-bit 4:2:0 / 4:4:4.
-  9. `libopen-host-rm-gp104.so` (`open-host-rm/`) -> host GP104 physical RM HAL slice + LSF WPR1/ACR signature verification.
+  6. `libopen-nvidia-vgpu.so` (`experimental/open-vgpu-plugin/`) -> `vmiop_display_vmiop_plugin@@VER_5_0` (`0xa8`B) + `vmiop_display_vmiop_env@@VER_2_0` (`0x38`B) standalone GP104 core + hybrid interposer (`OPEN_VGPU_PLUGIN_LIB`), defaulting `vlib` to `/opt/nvidia-vgpu-580/lib/libnvidia-vgpu.so.580.196.09`.
+  7. `open-vgpu-guest` & `nova_vgpu_guest.ko` (`experimental/open-vgpu-guest/`, `experimental/kmods/nova_vgpu_guest/`) -> clean-room guest BAR0 `0x8f000` VRPC client/loopback suite + open guest kernel module work.
+  8. `libopen-nvidia-encode.so` (`experimental/open-nvenc/`) -> standalone **NVENC `13.0` (`0xd0`)** clean-room `libnvidia-encode.so.1` replacement linking solely against `libc.so.6`, driving GP104 `NVC2B7` (`0xc2b7`) + `NVC06F` + `NVC0B5` H.264/HEVC 8-bit & 10-bit 4:2:0 / 4:4:4.
+  9. `libopen-host-rm-gp104.so` (`experimental/open-host-rm/`) -> host GP104 physical RM HAL slice + LSF WPR1/ACR signature verification.
   10. `nvidia-vgpu-vfio.ko` -> MIT-licensed open KVM/VFIO mdev kernel module packaged via DKMS (`nvidia-vgpu-kvm/580.196.09`).
-  11. `open-gridd` (`open-gridd/`) -> clean-room C11 + OpenSSL 3.x Linux NLS/DLS licensing daemon (`/usr/bin/nvidia-gridd`, `580.196.07`-compatible `0x00800289` 8-byte fallback) against FastAPI-DLS (`:443`).
+  11. `open-gridd` (`open-gridd/`) -> clean-room C11 + OpenSSL 3.x Linux NLS/DLS licensing daemon (`/usr/bin/nvidia-gridd`, native R580 `NV2081` `0x20810108..0x2081010e` + 8-byte `0x00800289`) live-verified on `580.196.07` against FastAPI-DLS (`:443`).
 - **Retained Host Components**: `nvidia.ko` (`nv-kernel.o_binary` with `0xc85b7` `_nv060499rm` RSA check bypass for Tesla P4 `vgpuConfig.xml`) and `libnvidia-vgpu.so.580.196.09`.
 
 ## 1. Running `rea@6.10.1` Static Analysis & Decompilation (`192.168.1.15`)
@@ -57,24 +57,24 @@ make -C open-vgpu-mgr clean all test
 # C open-nvidia-smi + libopen-nvidia-ml.so native R580 mock-RM unit tests
 make -C open-nvml-smi clean all test
 
-# C libopen-nvidia-vgpu.so plugin unit tests
-make -C open-vgpu-plugin clean all test
+# C libopen-nvidia-vgpu.so plugin unit tests (experimental)
+make -C experimental/open-vgpu-plugin clean all test
 
-# C Guest <-> Host VRPC loopback test
-make -C open-vgpu-guest clean all test
+# C Guest <-> Host VRPC loopback test (experimental)
+make -C experimental/open-vgpu-guest clean all test
 
-# C open-nvenc (NVENC 13.0) unit + ABI differential test; add hw-test diff-hw-test on GPU/vGPU guest
-make -C open-nvenc clean all test diff-test
+# C open-nvenc (NVENC 13.0) unit + ABI differential test; add hw-test diff-hw-test on GPU/vGPU guest (experimental)
+make -C experimental/open-nvenc clean all test diff-test
 
-# C open-host-rm GP104 physical RM HAL slice unit test
-make -C open-host-rm clean all test
+# C open-host-rm GP104 physical RM HAL slice unit test (experimental)
+make -C experimental/open-host-rm clean all test
 
 # C11 open-gridd NLS/DLS build + C/E2E/static-audit tests
 make -C open-gridd clean all test
 
-# Linux 7.0 kbuild check for clean-room guest VRPC kernel module
-make -C kmods/nova_vgpu_guest KVER=7.0.0-43-generic clean all
+# Linux 7.0 kbuild check for clean-room guest VRPC kernel module (experimental)
+make -C experimental/kmods/nova_vgpu_guest KVER=7.0.0-43-generic clean all
 
 # Clean build binaries before git commit (CI rejects tracked .so/ELF/.ko files)
-make -C open-vgxcfg clean && make -C open-xid-logd clean && make -C open-vgpu-mgr clean && make -C open-nvml-smi clean && make -C open-vgpu-plugin clean && make -C open-vgpu-guest clean && make -C open-nvenc clean && make -C open-host-rm clean && make -C open-gridd clean && make -C kmods/nova_vgpu_guest KVER=7.0.0-43-generic clean
+make -C open-vgxcfg clean && make -C open-xid-logd clean && make -C open-vgpu-mgr clean && make -C open-nvml-smi clean && make -C open-gridd clean && make -C experimental/open-vgpu-plugin clean && make -C experimental/open-vgpu-guest clean && make -C experimental/open-nvenc clean && make -C experimental/open-host-rm clean && make -C experimental/kmods/nova_vgpu_guest KVER=7.0.0-43-generic clean
 ```

@@ -34,6 +34,14 @@ extern "C" {
 #define NV2080_CTRL_CMD_GSP_GET_FEATURES                0x20803601U
 #define NV2080_CTRL_CMD_GPU_GET_LICENSABLE_FEATURES     0x20808161U
 
+#define NV2081_BINAPI_CLASS                             0x2081U
+#define NV2081_CTRL_CMD_GET_LICENSABLE_FEATURES         0x20810108U
+#define NV2081_CTRL_CMD_GET_UNLICENSED_STATE            0x20810109U
+#define NV2081_CTRL_CMD_ENABLE_LICENSED_FEATURE         0x2081010aU
+#define NV2081_CTRL_CMD_SET_LICENSE_STATUS              0x2081010bU
+#define NV2081_CTRL_CMD_DISABLE_LICENSED_FEATURE        0x2081010cU
+#define NV2081_CTRL_CMD_GET_CSP_IDENTIFIER              0x2081010eU
+
 #define NV_VGPU_VIRTUALIZATION_MODE_GUEST 2U
 #define NV_PCI_DEVID_TESLA_M60            0x13f2U
 
@@ -48,7 +56,9 @@ typedef struct {
     uint32_t gpu_instance;
     uint32_t h_device;
     uint32_t h_subdevice;
+    uint32_t h_subdevice_binapi;
     uint32_t h_vgpu;
+    bool use_binapi_r580;
     uint32_t virtualization_mode;
     uint16_t pci_vendor_id;
     uint16_t pci_device_id;

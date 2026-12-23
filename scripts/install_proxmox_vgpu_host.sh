@@ -131,17 +131,17 @@ EOF
   fi
 fi
 
-# 2. Install Proxmox VE headers, DKMS, build tools, Rust/Cargo & Python venv
+# 2. Install Proxmox VE headers (both pinned & proxmox-default-headers metapackage), DKMS, patchelf, build tools, Rust/Cargo & Python venv
 if [ "$DRY_RUN" -eq 1 ]; then
-  echo "[dry-run] apt-get update && apt-get install -y dkms build-essential proxmox-headers-${KVER} (or pve-headers-${KVER}) mdevctl pciutils curl openssl git python3 python3-venv python3-pip cargo rustc"
+  echo "[dry-run] apt-get update && apt-get install -y dkms build-essential proxmox-default-headers proxmox-headers-${KVER} (or pve-headers-${KVER}) patchelf mdevctl pciutils curl openssl git python3 python3-venv python3-pip cargo rustc"
 else
   DEBIAN_FRONTEND=noninteractive apt-get update -qq
   DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
-    dkms build-essential "proxmox-headers-${KVER}" mdevctl pciutils curl openssl git python3 python3-venv python3-pip cargo rustc || \
+    dkms build-essential proxmox-default-headers "proxmox-headers-${KVER}" patchelf mdevctl pciutils curl openssl git python3 python3-venv python3-pip cargo rustc || \
   DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
-    dkms build-essential "pve-headers-${KVER}" mdevctl pciutils curl openssl git python3 python3-venv python3-pip cargo rustc || \
+    dkms build-essential proxmox-default-headers "pve-headers-${KVER}" patchelf mdevctl pciutils curl openssl git python3 python3-venv python3-pip cargo rustc || \
   DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
-    dkms build-essential proxmox-default-headers mdevctl pciutils curl openssl git python3 python3-venv python3-pip cargo rustc
+    dkms build-essential proxmox-default-headers patchelf mdevctl pciutils curl openssl git python3 python3-venv python3-pip cargo rustc
 fi
 
 # 3. Configure IOMMU in Proxmox GRUB and/or systemd-boot (proxmox-boot-tool)
@@ -180,6 +180,19 @@ DKMS_ARGS=()
 [ "$SKIP_BUILD_OPEN" -eq 1 ] && DKMS_ARGS+=(--skip-build-open)
 [ "$DRY_RUN" -eq 1 ] && DKMS_ARGS+=(--dry-run)
 bash "$SCRIPT_DIR/install_vgpu_host_dkms.sh" "${DKMS_ARGS[@]}"
+
+# Ensure Proxmox guest auto-start waits for vGPU daemons after kernel/daemon updates
+if [ "$DRY_RUN" -eq 1 ]; then
+  echo "[dry-run] Write /etc/systemd/system/pve-guests.service.d/vgpu-order.conf (After/Wants nvidia-vgpud.service nvidia-vgpu-mgr.service) and daemon-reload"
+else
+  mkdir -p /etc/systemd/system/pve-guests.service.d
+  cat > /etc/systemd/system/pve-guests.service.d/vgpu-order.conf <<'EOF'
+[Unit]
+After=nvidia-vgpud.service nvidia-vgpu-mgr.service
+Wants=nvidia-vgpud.service nvidia-vgpu-mgr.service
+EOF
+  systemctl daemon-reload
+fi
 
 if [ "$DRY_RUN" -eq 0 ] && command -v update-initramfs >/dev/null 2>&1; then
   update-initramfs -u -k all

@@ -1,6 +1,6 @@
 //! Clean-room GP104 Falcon firmware header, LS signature footer, and packed
 //! `GR` Netlist TOC validators used by `nova-vgpu` when inspecting user-extracted
-//! `535.309.01` Pascal Falcon blobs.
+//! `580.196.09` Pascal Falcon blobs.
 //!
 //! Host software NEVER computes or bypasses Falcon signatures; it strictly
 //! validates the structure and silicon `LsFalconId` of NVIDIA's signed blobs.

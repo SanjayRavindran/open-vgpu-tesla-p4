@@ -14,8 +14,8 @@ set -euo pipefail
 #   2. R580 (580.196.07-grid.run) unified driver with 2-line open-C nv-pci.c Tesla P4 (10de:1bb3) patch (-m=kernel)
 #   3. Pure Wayland X11 strip (default ON: removes nvidia-settings, nvidia-xconfig, Xorg drivers & EGL X11 JSONs)
 #   4. GTK4 GSK_RENDERER=ngl + Pure Wayland GNOME (--no-x11 --headless) + direct headless RDP (:3389)
-#   5. FastAPI-DLS client token + FeatureType=1 + gridd-unlock-patcher (or optional clean-room open-gridd)
-#   6. Clean-room libopen-nvidia-encode.so (open-nvenc 13.0) and optional Selkies PixelFlux 10-bit 4:4:4 (CDI mode)
+#   5. FastAPI-DLS client token + FeatureType=1 + clean-room open-gridd (default; or --gridd-patcher fallback)
+#   6. Optional Selkies PixelFlux 10-bit 4:4:4 (CDI mode) and optional experimental open-nvenc 13.0
 
 DLS_URL="https://192.168.1.24"
 GRID_580_RUN=""
@@ -25,7 +25,8 @@ RDP_PASS="${RDP_PASS:-}"
 DISTRO_OVERRIDE=""
 STRIP_X11=1
 WITH_SELKIES=0
-WITH_OPEN_GRIDD=0
+WITH_OPEN_GRIDD=1
+WITH_OPEN_NVENC=0
 DRY_RUN=0
 
 usage() {
@@ -40,14 +41,16 @@ Supported Guest Distributions (auto-detected from /etc/os-release):
 Options:
   --dls-url <url>          FastAPI-DLS base URL (default: https://192.168.1.24)
   --grid-580-run <path>    Path to NVIDIA-Linux-x86_64-580.196.07-grid.run (auto-patches nv-pci.c for 10de:1bb3)
-  --gridd-patcher <path>   Path to compiled gridd-unlock-patcher binary (patches /usr/bin/nvidia-gridd CA pin)
+  --gridd-patcher <path>   Fallback: path to gridd-unlock-patcher binary (disables default open-gridd)
   --rdp-user <user>        Desktop / RDP username (default: zero)
   --rdp-pass <pass>        RDP password (or set RDP_PASS env var; required unless --dry-run)
   --distro <id>            Override detected distro ID (e.g. rhel, almalinux, rocky, ol, centos, ubuntu, debian)
   --strip-x11              Strip NVIDIA X11 binaries, Xorg modules & EGL XCB/Xlib layers (default: enabled)
   --keep-x11               Keep NVIDIA X11/Xorg/nvidia-settings files instead of stripping
   --with-selkies           Also configure Docker + NVIDIA Container Toolkit (CDI mode) + Selkies PixelFlux 10-bit 4:4:4
-  --with-open-gridd        Also build and install clean-room open-gridd (OpenSSL 3.x C11) to replace /usr/bin/nvidia-gridd
+  --with-open-gridd        Build and install clean-room open-gridd (default: enabled)
+  --no-open-gridd          Skip clean-room open-gridd and keep vendor/patched /usr/bin/nvidia-gridd
+  --with-open-nvenc        [Experimental] Build and install experimental/open-nvenc (libopen-nvidia-encode.so) instead of vendor NVENC
   --dry-run                Print planned distro-specific steps without modifying the system
   -h, --help               Show this help text
 EOF
@@ -57,7 +60,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --dls-url) DLS_URL="${2:-}"; shift 2 ;;
     --grid-580-run) GRID_580_RUN="${2:-}"; shift 2 ;;
-    --gridd-patcher) GRIDD_PATCHER="${2:-}"; shift 2 ;;
+    --gridd-patcher) GRIDD_PATCHER="${2:-}"; WITH_OPEN_GRIDD=0; shift 2 ;;
     --rdp-user) RDP_USER="${2:-}"; shift 2 ;;
     --rdp-pass) RDP_PASS="${2:-}"; shift 2 ;;
     --distro) DISTRO_OVERRIDE="${2:-}"; shift 2 ;;
@@ -65,6 +68,8 @@ while [ $# -gt 0 ]; do
     --keep-x11) STRIP_X11=0; shift ;;
     --with-selkies) WITH_SELKIES=1; shift ;;
     --with-open-gridd) WITH_OPEN_GRIDD=1; shift ;;
+    --no-open-gridd) WITH_OPEN_GRIDD=0; shift ;;
+    --with-open-nvenc) WITH_OPEN_NVENC=1; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown argument: $1" >&2; usage >&2; exit 2 ;;
@@ -145,6 +150,9 @@ if [ "$DRY_RUN" -eq 1 ]; then
   fi
   if [ "$WITH_OPEN_GRIDD" -eq 1 ]; then
     echo "[dry-run] 8. Build & install clean-room open-gridd (backing up vendor /usr/bin/nvidia-gridd -> .vendor.bak)"
+  fi
+  if [ "$WITH_OPEN_NVENC" -eq 1 ]; then
+    echo "[dry-run] 9. Build & install experimental/open-nvenc (backing up vendor libnvidia-encode.so -> .vendor.bak)"
   fi
   exit 0
 fi
@@ -351,15 +359,17 @@ if [ "$WITH_SELKIES" -eq 1 ] && [ -f "$SCRIPT_DIR/setup_selkies_pixelflux_vgpu.s
   bash "$SCRIPT_DIR/setup_selkies_pixelflux_vgpu.sh"
 fi
 
-# 11. Install clean-room libopen-nvidia-encode.so (NVENC 13.0)
-if [ -f "$SCRIPT_DIR/install_open_nvenc.sh" ] && [ -f "$REPO_ROOT/open-nvenc/Makefile" ] && command -v gcc >/dev/null 2>&1; then
-  bash "$SCRIPT_DIR/install_open_nvenc.sh"
-elif [ -f "$REPO_ROOT/open-nvenc/Makefile" ] && command -v gcc >/dev/null 2>&1; then
-  make -C "$REPO_ROOT/open-nvenc" clean all
-  mkdir -p /usr/local/lib64 /usr/local/lib
-  install -m 0755 "$REPO_ROOT/open-nvenc/libopen-nvidia-encode.so" /usr/local/lib64/libopen-nvidia-encode.so 2>/dev/null || true
-  install -m 0755 "$REPO_ROOT/open-nvenc/libopen-nvidia-encode.so" /usr/local/lib/libopen-nvidia-encode.so 2>/dev/null || true
-  make -C "$REPO_ROOT/open-nvenc" clean
+# 11. Optional experimental libopen-nvidia-encode.so (experimental/open-nvenc 13.0)
+if [ "$WITH_OPEN_NVENC" -eq 1 ]; then
+  if [ -f "$SCRIPT_DIR/install_open_nvenc.sh" ] && [ -f "$REPO_ROOT/experimental/open-nvenc/Makefile" ] && command -v gcc >/dev/null 2>&1; then
+    bash "$SCRIPT_DIR/install_open_nvenc.sh"
+  elif [ -f "$REPO_ROOT/experimental/open-nvenc/Makefile" ] && command -v gcc >/dev/null 2>&1; then
+    make -C "$REPO_ROOT/experimental/open-nvenc" clean all
+    mkdir -p /usr/local/lib64 /usr/local/lib
+    install -m 0755 "$REPO_ROOT/experimental/open-nvenc/libopen-nvidia-encode.so" /usr/local/lib64/libopen-nvidia-encode.so 2>/dev/null || true
+    install -m 0755 "$REPO_ROOT/experimental/open-nvenc/libopen-nvidia-encode.so" /usr/local/lib/libopen-nvidia-encode.so 2>/dev/null || true
+    make -C "$REPO_ROOT/experimental/open-nvenc" clean
+  fi
 fi
 
 echo "=== Linux R580 vGPU guest provisioning complete (${OS_ID} ${OS_VERSION_ID}); reboot to start headless Wayland RDP ==="

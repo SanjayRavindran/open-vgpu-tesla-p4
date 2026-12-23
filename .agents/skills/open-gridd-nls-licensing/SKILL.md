@@ -11,16 +11,15 @@ description: >-
 # Clean-Room `open-gridd` Linux NLS/DLS Licensing Daemon (`open-gridd/`)
 
 ## Architecture & R580 Status
-- **Replaces Vendor `nvidia-gridd`**: Clean-room `~112 KiB` C11 + OpenSSL 3.x daemon installed as `/usr/bin/nvidia-gridd`. Does **not** pin NVIDIA's official root CA and includes GCC 14 `-Werror=format-truncation` safe `snprintf` formatting in `src/http_client.c`.
+- **Replaces Vendor `nvidia-gridd` (Stable Top-Level)**: Clean-room C11 + OpenSSL 3.x daemon installed as `/usr/bin/nvidia-gridd`. Does **not** pin NVIDIA's official root CA and includes GCC 14/15 `-Werror=format-truncation` safe `snprintf` formatting in `src/http_client.c`.
 - **Verified Status**:
-  - Verified live (`License Status : Licensed`) on R535 Linux guests (`vm-alma` against `https://192.168.1.24:443`).
-  - **R580 (`580.196.07-grid`) Note**: On `580.196.07`, `open-gridd`'s `NV0080_CTRL_CMD_GPU_GET_VIRTUALIZATION_MODE` (`0x00800289`) RM control currently returns `0x1f` while `open-gridd` R580 guest RM parity is finalized. For production R580 Linux guests (`580.196.07`), `provision_linux_vgpu_guest.sh` supports `--gridd-patcher /path/to/gridd-unlock-patcher` to patch vendor `/usr/bin/nvidia-gridd` with `/-/config/root-certificate` (`License Status : Licensed` verified on `vm-alma`).
+  - **R580 (`580.196.07-grid`)**: Supports native R580 `0x0080` (`0x38` B), 8-byte `NV0080_CTRL_CMD_GPU_GET_VIRTUALIZATION_MODE` (`0x00800289`), and `NV2081_BINAPI` (`0x2081` subdevice child `0xdae00500 | i` with `0x20810108..0x2081010e`, `0x118`-byte feature stride, `u64` expiry at `+0x88`, `u8` state at `+0x90`). Live-verified (`License Status : Licensed`, clean `systemctl restart`) against FastAPI-DLS (`192.168.1.44`) on `192.168.1.14` (`ubuntu-26-jellyfin`) and `192.168.1.71` (`ubuntu-26-selkies`).
 - **Protocol & Cryptography**:
   - Parses and verifies RSA-2048 signed JWT client configuration tokens (`.tok` in `/etc/nvidia/ClientConfigToken/`).
   - Executes the NLS/DLS PKCE OAuth flow (`/auth/v1/origin -> /code -> /token`) over HTTPS against FastAPI-DLS (`:443`, `collinwebdesigns/fastapi-dls:latest` v2.x).
   - Acquires and renews leases via `POST /leasing/v1/lessor` & `PUT /leasing/v1/lease/{ref}`.
   - Persists trusted licensing state encrypted with AES-256-GCM.
-  - Updates kernel/RM license state via `/dev/nvidiactl` RM ioctls (`0x20808161` feature + `0x20800187` state).
+  - Updates kernel/RM license state via `/dev/nvidiactl` RM ioctls (`0x20810108`/`0x2081010a`/`0x2081010b`).
 
 ## Build & Unit/Static Audit Tests
 ```bash

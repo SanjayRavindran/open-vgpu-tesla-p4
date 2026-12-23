@@ -42,23 +42,23 @@ jobs:
           cargo test --all-targets --verbose
           cargo build --bins --verbose
 
-      - name: Build & Test Open C Daemons (libopen-vgxcfg, open-xid-logd, open-vgpu-mgr, open-nvml-smi, open-vgpu-plugin, open-vgpu-guest, open-nvenc, open-host-rm)
+      - name: Build & Test Stable Open C Daemons (open-vgxcfg, open-xid-logd, open-vgpu-mgr, open-nvml-smi, open-gridd)
         run: |
           make -C open-vgxcfg clean all test clean
           make -C open-xid-logd clean all test clean
           make -C open-vgpu-mgr clean all test clean
           make -C open-nvml-smi clean all test clean
-          make -C open-vgpu-plugin clean all test clean
-          make -C open-vgpu-guest clean all test clean
-          make -C open-nvenc clean all test clean
-          make -C open-host-rm clean all test clean
-
-      - name: Build & Test Clean-Room open-gridd
-        run: |
           make -C open-gridd clean all test clean
 
-      - name: Build Guest C Smoke Binary & Check Kmod Syntax
+      - name: Build & Test Experimental Clean-Room Components (experimental/)
         run: |
-          gcc -Wall -Wextra -O2 -I kmods/nova_vgpu_guest kmods/nova_vgpu_guest/test_guest_ioctl.c -o /tmp/test_guest_ioctl
-          make -C kmods/nova_vgpu_mdev KDIR=/lib/modules/$(uname -r)/build || echo "Note: targeted at Linux 7.0+ host headers"
-          make -C kmods/nova_vgpu_guest KDIR=/lib/modules/$(uname -r)/build || echo "Note: targeted at Linux 7.0+ guest headers"
+          make -C experimental/open-vgpu-plugin clean all test clean
+          make -C experimental/open-vgpu-guest clean all test clean
+          make -C experimental/open-nvenc clean all test clean
+          make -C experimental/open-host-rm clean all test clean
+
+      - name: Build Experimental Guest C Smoke Binary & Check Kmod Syntax
+        run: |
+          gcc -Wall -Wextra -O2 -I experimental/kmods/nova_vgpu_guest experimental/kmods/nova_vgpu_guest/test_guest_ioctl.c -o /tmp/test_guest_ioctl
+          make -C experimental/kmods/nova_vgpu_mdev KDIR=/lib/modules/$(uname -r)/build || echo "Note: targeted at Linux 7.0+ host headers"
+          make -C experimental/kmods/nova_vgpu_guest KDIR=/lib/modules/$(uname -r)/build || echo "Note: targeted at Linux 7.0+ guest headers"

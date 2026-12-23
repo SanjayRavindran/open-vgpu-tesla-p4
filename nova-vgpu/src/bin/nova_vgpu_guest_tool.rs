@@ -4,7 +4,7 @@ use nova_vgpu::vmiop::PascalVgpuManager;
 use nova_vgpu::vrpc::VrpcFuncId;
 use std::fs;
 
-const LIVE_XML_PATH: &str = "/home/zero/vgpu-work/vgpu-kvm-535.309.01/vgpuConfig.xml";
+const LIVE_XML_PATH: &str = "/usr/share/nvidia/vgpu/vgpuConfig.xml";
 const GUEST_DEV_PATH: &str = "/dev/nova-vgpu-guest0";
 
 fn main() {
@@ -52,23 +52,23 @@ fn main() {
     );
 
     let handshake = guest
-        .set_guest_system_info(&mut transport, 535, 309)
+        .set_guest_system_info(&mut transport, 580, 196)
         .expect("SetGuestSystemInfo");
     let (static_st, fb_bytes, dev_id, subsys_id) = guest
         .get_static_info(&mut transport)
-        .expect("GetStaticInfo535");
+        .expect("GetStaticInfoV1");
     let (root_st, _) = guest
         .call_vrpc(&mut transport, VrpcFuncId::AllocRoot, &[0u8; 16])
         .expect("AllocRoot");
     let (dev_st, _) = guest
-        .call_vrpc(&mut transport, VrpcFuncId::AllocDevice535, &[0u8; 16])
-        .expect("AllocDevice535");
+        .call_vrpc(&mut transport, VrpcFuncId::AllocDeviceV1, &[0u8; 16])
+        .expect("AllocDeviceV1");
     let (chan_st, _) = guest
         .call_vrpc(&mut transport, VrpcFuncId::AllocChannelDma, &[0u8; 32])
         .expect("AllocChannelDma");
 
     println!(
-        "3. Guest <-> Host VRPC roundtrips: SetGuestSystemInfo={}, GetStaticInfo535={} (fb=0x{:x}, dev=0x{:04x}, subsys=0x{:04x}), AllocRoot={}, AllocDevice535={}, AllocChannelDma={}",
+        "3. Guest <-> Host VRPC roundtrips: SetGuestSystemInfo={}, GetStaticInfoV1={} (fb=0x{:x}, dev=0x{:04x}, subsys=0x{:04x}), AllocRoot={}, AllocDeviceV1={}, AllocChannelDma={}",
         handshake, static_st, fb_bytes, dev_id, subsys_id, root_st, dev_st, chan_st
     );
     println!(

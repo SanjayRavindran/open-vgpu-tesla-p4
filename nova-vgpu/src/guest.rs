@@ -1,6 +1,6 @@
 //! Clean-room Rust Guest vGPU Driver for Pascal (`GP104GL` / Tesla P4) KVM guests.
 //!
-//! Reverse-engineered from `NVIDIA-Linux-x86_64-535.309.01-grid.run`
+//! Reverse-engineered from `NVIDIA-Linux-x86_64-580.196.07-grid.run`
 //! (`kernel/nvidia/nv-kernel.o_binary`: `_nv013341rm`, `_nv013262rm`, `_nv013259rm`,
 //! `_nv044238rm`, `_nv045460rm`, `_nv037870rm`) and `kernel-open` (`objvgpu.c`, `rpc.c`).
 //!
@@ -278,7 +278,7 @@ impl NovaGuestDriver {
         tx: &mut T,
     ) -> VgpuResult<(u32, u64, u16, u16)> {
         let payload = [0u8; 16];
-        let (status, resp) = self.call_vrpc(tx, VrpcFuncId::GetStaticInfo535, &payload)?;
+        let (status, resp) = self.call_vrpc(tx, VrpcFuncId::GetStaticInfoV1, &payload)?;
         if resp.len() >= 12 {
             let fb_bytes = u64::from_le_bytes(resp[0..8].try_into().unwrap());
             let dev_id = u16::from_le_bytes(resp[8..10].try_into().unwrap());

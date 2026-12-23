@@ -41,20 +41,23 @@ class TestOpenPascalVgpuRepo(unittest.TestCase):
         self.assertEqual(offenders, [], f"Found unexpected binary artifacts in tracked tree: {offenders}")
 
     def test_blob_manifest_structure(self):
-        manifest_path = REPO_ROOT / "firmware-blobs" / "gp104-vgpu-535" / "BLOB_MANIFEST.json"
+        manifest_path = REPO_ROOT / "firmware-blobs" / "gp104-vgpu-580" / "BLOB_MANIFEST.json"
+        readme_path = REPO_ROOT / "firmware-blobs" / "gp104-vgpu-580" / "README.md"
+        self.assertTrue(readme_path.is_file(), f"Missing Falcon README: {readme_path}")
         data = json.loads(manifest_path.read_text(encoding="utf-8"))
-        self.assertEqual(data["source"], "NVIDIA-Linux-x86_64-535.309.01-vgpu-kvm.run")
-        self.assertIn("acr/gp104_acr_bl", data["archives"])
-        self.assertIn("pmu/gp104_pmu_rtos", data["archives"])
-        self.assertIn("sec2/gp104_sec2_rtos", data["archives"])
-        self.assertIn("gr/gp104_gr_netlist", data["singles"])
-        self.assertEqual(len(data["singles"]["gr/gp104_gr_netlist"]["netlist_sections"]), 32)
+        self.assertEqual(data["driver_version"], "580.196.09-vgpu-kvm")
+        self.assertIn("GP104", data["architecture"])
+        entries = data["falcon_entries"]
+        self.assertEqual(len(entries), 8)
+        names = {e["falcon_name"] for e in entries}
+        self.assertEqual(names, {"ACR_HS", "PMU", "FECS", "GPCCS", "NVDEC0", "NVENC0", "NVENC1", "SEC2"})
 
-    def test_extract_vgpu_535_blobs_cli_help(self):
-        script = REPO_ROOT / "tools" / "extract_vgpu_535_blobs.py"
+    def test_extract_r580_gp104_falcon_manifest_cli_help(self):
+        script = REPO_ROOT / "tools" / "extract_r580_gp104_falcon_manifest.py"
         r = subprocess.run([sys.executable, str(script), "--help"], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0)
         self.assertIn("BLOB_MANIFEST.json", r.stdout)
+        self.assertIn("--extract-dir", r.stdout)
 
     def test_patch_r580_tools_cli_help(self):
         for rel, needle in (

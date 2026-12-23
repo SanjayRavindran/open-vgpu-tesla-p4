@@ -117,12 +117,12 @@ BUILT_TEMP=0
 SO_PATH="$PREBUILT"
 if [ -z "$SO_PATH" ]; then
   if [ "$DRY_RUN" -eq 1 ]; then
-    SO_PATH="${REPO_ROOT}/open-nvenc/libopen-nvidia-encode.so"
-    echo "[dry-run] make -C ${REPO_ROOT}/open-nvenc clean all"
+    SO_PATH="${REPO_ROOT}/experimental/open-nvenc/libopen-nvidia-encode.so"
+    echo "[dry-run] make -C ${REPO_ROOT}/experimental/open-nvenc clean all"
   else
     command -v gcc >/dev/null 2>&1 || { echo "gcc is required to build open-nvenc (or pass --prebuilt)" >&2; exit 1; }
-    make -C "${REPO_ROOT}/open-nvenc" clean all
-    SO_PATH="${REPO_ROOT}/open-nvenc/libopen-nvidia-encode.so"
+    make -C "${REPO_ROOT}/experimental/open-nvenc" clean all
+    SO_PATH="${REPO_ROOT}/experimental/open-nvenc/libopen-nvidia-encode.so"
     BUILT_TEMP=1
   fi
 elif [ ! -f "$SO_PATH" ] && [ "$DRY_RUN" -eq 0 ]; then
@@ -157,7 +157,7 @@ fi
 ln -sf "libnvidia-encode.so.1" "${LIBDIR}/libnvidia-encode.so"
 
 if [ "$BUILT_TEMP" -eq 1 ]; then
-  make -C "${REPO_ROOT}/open-nvenc" clean >/dev/null
+  make -C "${REPO_ROOT}/experimental/open-nvenc" clean >/dev/null
 fi
 
 ldconfig

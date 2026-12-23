@@ -20,7 +20,8 @@ RDP_USER="zero"
 RDP_PASS="${RDP_PASS:-}"
 KEEP_X11=0
 WITH_SELKIES=0
-WITH_OPEN_GRIDD=0
+WITH_OPEN_GRIDD=1
+WITH_OPEN_NVENC=0
 DRY_RUN=0
 
 usage() {
@@ -39,12 +40,14 @@ Host Options (--role host):
 
 Linux Guest Options (--role guest-linux):
   --grid-580-run <path>   Path to NVIDIA-Linux-x86_64-580.196.07-grid.run
-  --gridd-patcher <path>  Path to compiled gridd-unlock-patcher binary (patches /usr/bin/nvidia-gridd)
+  --gridd-patcher <path>  Fallback: path to gridd-unlock-patcher binary (disables default open-gridd)
   --dls-url <url>         FastAPI-DLS URL (default: https://192.168.1.24)
   --rdp-user <user>       Wayland RDP username (default: zero)
   --rdp-pass <pass>       Wayland RDP password (or set RDP_PASS env var)
   --keep-x11              Keep NVIDIA X11/Xorg/nvidia-settings files instead of stripping
-  --with-open-gridd       Also build and install clean-room open-gridd
+  --with-open-gridd       Build and install clean-room open-gridd (default: enabled)
+  --no-open-gridd         Skip clean-room open-gridd and keep vendor/patched /usr/bin/nvidia-gridd
+  --with-open-nvenc       [Experimental] Also build and install experimental/open-nvenc
   --with-selkies          Also install Docker CE + NVIDIA CDI + Selkies PixelFlux 10-bit 4:4:4
 
 Common Options:
@@ -58,13 +61,15 @@ while [[ $# -gt 0 ]]; do
     --role)            ROLE="${2:-}"; shift 2 ;;
     --run-file)        RUN_FILE="${2:-}"; shift 2 ;;
     --grid-580-run)    GRID_580_RUN="${2:-}"; shift 2 ;;
-    --gridd-patcher)   GRIDD_PATCHER="${2:-}"; shift 2 ;;
+    --gridd-patcher)   GRIDD_PATCHER="${2:-}"; WITH_OPEN_GRIDD=0; shift 2 ;;
     --with-dls)        DLS_MODE="${2:-}"; shift 2 ;;
     --dls-url)         DLS_URL="${2:-}"; shift 2 ;;
     --rdp-user)        RDP_USER="${2:-}"; shift 2 ;;
     --rdp-pass)        RDP_PASS="${2:-}"; shift 2 ;;
     --keep-x11)        KEEP_X11=1; shift ;;
     --with-open-gridd) WITH_OPEN_GRIDD=1; shift ;;
+    --no-open-gridd)   WITH_OPEN_GRIDD=0; shift ;;
+    --with-open-nvenc) WITH_OPEN_NVENC=1; shift ;;
     --with-selkies)    WITH_SELKIES=1; shift ;;
     --dry-run)         DRY_RUN=1; shift ;;
     -h|--help)         usage; exit 0 ;;
@@ -96,7 +101,12 @@ case "$ROLE" in
     [[ -n "$GRIDD_PATCHER" ]] && GUEST_ARGS+=(--gridd-patcher "$GRIDD_PATCHER")
     [[ -n "$RDP_PASS" ]] && GUEST_ARGS+=(--rdp-pass "$RDP_PASS")
     [[ "$KEEP_X11" -eq 1 ]] && GUEST_ARGS+=(--keep-x11)
-    [[ "$WITH_OPEN_GRIDD" -eq 1 ]] && GUEST_ARGS+=(--with-open-gridd)
+    if [[ "$WITH_OPEN_GRIDD" -eq 1 ]]; then
+      GUEST_ARGS+=(--with-open-gridd)
+    else
+      GUEST_ARGS+=(--no-open-gridd)
+    fi
+    [[ "$WITH_OPEN_NVENC" -eq 1 ]] && GUEST_ARGS+=(--with-open-nvenc)
     [[ "$WITH_SELKIES" -eq 1 ]] && GUEST_ARGS+=(--with-selkies)
     [[ "$DRY_RUN" -eq 1 ]] && GUEST_ARGS+=(--dry-run)
     bash "$SCRIPT_DIR/provision_linux_vgpu_guest.sh" "${GUEST_ARGS[@]}"
